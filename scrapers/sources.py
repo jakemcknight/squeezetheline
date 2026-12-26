@@ -5,8 +5,10 @@ The app shouldn't care *which* scraper backs a given sport — it just asks for
 "season stats for sport_key X". This module routes each request to the right
 source based on config.SPORTS:
 
-    stats_source = "nba_api"  -> scrapers/nba.py     (NBA, one-shot league log)
+    stats_source = "nba_api"  -> scrapers/nba.py     (NBA.com; blocked on cloud
+                                                      servers, so not used now)
     stats_source = "espn"     -> ESPN-backed module per sport key:
+                                   basketball_nba        -> scrapers/nba_espn.py
                                    basketball_wnba       -> scrapers/wnba.py
                                    baseball_mlb          -> scrapers/mlb.py
                                    americanfootball_nfl  -> scrapers/nfl.py
@@ -16,8 +18,7 @@ source based on config.SPORTS:
 
 ESPN-backed sports are *slate-scoped*: pass the slate's team codes and prop
 player names so only those rosters/game logs are fetched (the request count
-scales with the slate, not the league). NBA ignores those filters — its single
-LeagueGameLog call already returns the whole league cheaply.
+scales with the slate, not the league).
 
 Defense rankings and injuries are already sport-parameterized in their own
 modules; they're re-exposed here so app.py has a single import surface. Injuries
@@ -39,6 +40,7 @@ _DEFAULT_KEY = SPORTS[DEFAULT_SPORT]["key"]
 
 # Odds API sport key -> the ESPN-backed stats module for that sport.
 _ESPN_MODULE_BY_KEY = {
+    "basketball_nba": "scrapers.nba_espn",
     "basketball_wnba": "scrapers.wnba",
     "baseball_mlb": "scrapers.mlb",
     "americanfootball_nfl": "scrapers.nfl",
@@ -105,7 +107,11 @@ def get_positions(sport_key: str = "basketball_nba", team_codes=None) -> pd.Data
 
 def get_defense_by_position(sport_key: str = "basketball_nba") -> pd.DataFrame:
     """Defense-vs-position rankings (NBA only; empty elsewhere — see basketball_ref)."""
-    return _defense(sport_key)
+    try:
+        return _defense(sport_key)
+    except Exception as e:  # a bonus signal: never let it take down the board
+        print(f"  defense ranks unavailable ({type(e).__name__})")
+        return pd.DataFrame()
 
 
 def get_injury_report(sport_key: str = "basketball_nba") -> pd.DataFrame:

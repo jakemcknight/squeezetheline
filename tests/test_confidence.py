@@ -44,3 +44,18 @@ def test_missing_inputs_are_safe():
     assert c.project(nan, None, nan) is None
     assert c.score(None, 10) == 0
     assert 0 <= c.score(12, 10, std_dev=nan, overs=nan, games=nan, history_over_pct=nan) <= 100
+
+
+def test_role_moving_against_the_pick_caps_confidence():
+    # Under on a bench player who is now a regular target; over on a back whose
+    # carries have dried up. Both looked great on season averages.
+    grew = dict(std_dev=1.1, overs=1, games=11)
+    assert c.score(1.53, 2.5, **grew) > 80
+    assert c.score(1.53, 2.5, **grew, usage_recent=4.33, usage_season=1.91) == 40
+    shrank = dict(std_dev=18, overs=10, games=13)
+    assert c.score(14.3, 4.5, **shrank, usage_recent=1.67, usage_season=5.69) == 40
+    # The same changes in the pick's favor, or small ones, don't cap it.
+    assert not c.role_changed("over", 4.33, 1.91)
+    assert not c.role_changed("over", 5.33, 6.77)
+    assert not c.role_changed("over", 1, 1.5)
+    assert not c.role_changed("over", None, 5)

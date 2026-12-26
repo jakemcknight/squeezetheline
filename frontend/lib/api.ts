@@ -54,6 +54,9 @@ export interface Slate {
   date: string;
   generated_at: string;
   picks: Pick[];
+  // "pending" while live data loads, "unavailable" when a source failed.
+  status?: "ok" | "pending" | "unavailable";
+  message?: string | null;
 }
 
 export interface GameLog {

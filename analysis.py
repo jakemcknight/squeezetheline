@@ -6,7 +6,18 @@ import pandas as pd
 
 import confidence
 from config import TEAM_CODE_MAP
-from data import load_historical_data
+from data import load_career_games
+
+
+# What "being used" means for each stat: chances, not results.
+USAGE_STAT = {
+    "pass_yards": "pass_attempts", "pass_tds": "pass_attempts",
+    "completions": "pass_attempts", "interceptions": "pass_attempts",
+    "rush_yards": "rush_attempts", "rush_attempts": "rush_attempts",
+    "receptions": "targets", "receiving_yards": "targets",
+    **{s: "minutes" for s in ("points", "rebounds", "assists", "pra", "threes", "steals", "blocks")},
+}
+USAGE_GAMES = 3  # how many games count as "lately"
 
 
 def compute_starters(df: pd.DataFrame, window: int = 10) -> pd.DataFrame:
@@ -186,7 +197,7 @@ def analyze_stat(
     # --- Historical hit rate ---
     # The committed historical dataset is NBA-only (basketball box-score schema),
     # so career-based metrics are computed for the NBA and skipped elsewhere.
-    history = load_historical_data() if sport_key == "basketball_nba" else pd.DataFrame()
+    history = load_career_games(stat_props["name"]) if sport_key == "basketball_nba" else pd.DataFrame()
     if not history.empty:
         history = history.rename(columns={
             "player": "name", "team_code": "team", "opponent_code": "opponent",
@@ -252,6 +263,16 @@ def analyze_stat(
 
     stat_props["last10_hits"] = stat_props.apply(_hit_squares, axis=1)
 
+    # --- Workload: how much the player is being used lately vs all season ---
+    used_col = USAGE_STAT.get(stat)
+    if used_col in df.columns:
+        season_use = df.groupby("name")[used_col].mean()
+        recent_use = df[df["rank"] <= USAGE_GAMES].groupby("name")[used_col].mean()
+        stat_props["usage_season"] = stat_props["name"].map(season_use)
+        stat_props["usage_recent"] = stat_props["name"].map(recent_use)
+    else:
+        stat_props["usage_season"] = stat_props["usage_recent"] = float("nan")
+
     # --- Projection + confidence score (0-100) per player; see confidence.py ---
     has_career = not history.empty
     stat_props["projection"] = stat_props.apply(
@@ -265,6 +286,7 @@ def analyze_stat(
             # count the same evidence twice.
             history_over_pct=r["history_hit%"] if has_career else None,
             defense_rank=r["rank"],
+            usage_recent=r["usage_recent"], usage_season=r["usage_season"],
         ), axis=1,
     )
     # The previous formula, kept for the pick log's old-vs-new comparison.
@@ -425,7 +447,7 @@ def build_player_summaries(
     # --- Career/history source (NBA only) -----------------------------------
     history_renamed = pd.DataFrame()
     if sport_key == "basketball_nba":
-        history = load_historical_data()
+        history = load_career_games(player_names)
         if not history.empty:
             history_renamed = history.rename(columns={
                 "player": "name", "team_code": "team", "opponent_code": "opponent",

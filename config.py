@@ -6,9 +6,11 @@ import datetime
 # --- NatStat API (player stats, backfill) ---
 API_BASE = "https://api3.natst.at/6843-c01eff"
 
-# Current NBA season identifier used in the NatStat API
-SEASON_TAG = "season_2026"
-SEASON_YEAR = 2026
+# NBA season, named for the year it ends in (2026-27 is 2027). Rolls over in
+# September, ahead of October tip-off.
+_TODAY = datetime.date.today()
+SEASON_YEAR = _TODAY.year + (1 if _TODAY.month >= 9 else 0)
+SEASON_TAG = f"season_{SEASON_YEAR}"
 
 # Rate limiting for backfill
 BACKFILL_REQUEST_LIMIT = 480
@@ -40,7 +42,7 @@ DATA_DIR = "data"
 #                   analysis engine averages and grades against.
 #
 # Coverage today:
-#   NBA   — fully wired (nba_api stats, HashtagBasketball defense, ML models).
+#   NBA   — fully wired (ESPN stats, HashtagBasketball defense, ML models).
 #   WNBA  — odds + ESPN injuries + ESPN player stats/positions. No
 #           defense-vs-position source (HashtagBasketball has no WNBA page) and
 #           no ML models (no historical dataset) — analysis degrades gracefully.
@@ -64,7 +66,7 @@ SPORTS = {
         "key": "basketball_nba",
         "active": True,
         "projections": True,
-        "stats_source": "nba_api",
+        "stats_source": "espn",
         "espn_league": "nba",
         "ml_models": True,
         "markets": [
@@ -415,13 +417,10 @@ def team_logo_url(team_code: str, sport_key: str = "basketball_nba") -> str:
 def player_photo_url(player_id: int | str, sport_key: str = "basketball_nba") -> str:
     """Return a player-headshot URL for a player id, or '' if unknown.
 
-    NBA ids come from nba_api (cdn.nba.com headshots); ESPN-backed sports use
-    ESPN athlete ids and ESPN's headshot CDN.
+    Ids are ESPN athlete ids, so photos come from ESPN's headshot CDN.
     """
     if not player_id:
         return ""
-    if sport_key == "basketball_nba":
-        return f"https://cdn.nba.com/headshots/nba/latest/1040x760/{player_id}.png"
     # ESPN doesn't publish soccer headshots by athlete id under a stable path
     # (the /i/headshots/soccer/... assets 404 for most players), so we skip them
     # and let the frontend fall back to initials. Logos still render.

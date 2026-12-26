@@ -22,19 +22,44 @@ function todayET(): string {
   }).format(new Date());
 }
 
+const MAX_RETRIES = 8;
+
 export default function Dashboard() {
   const sportsState = useApi<Sport[]>(() => api.sports(), []);
-  const [sport, setSport] = useState("baseball_mlb");
+  const [chosen, setChosen] = useState<string | null>(null);
   const [date, setDate] = useState("");
   useEffect(() => setDate(todayET()), []);
 
-  // Hold in the loading state until the client has resolved today's date.
-  const slateState = useApi(
-    () => (date ? api.slate(sport, date) : new Promise<never>(() => {})),
-    [sport, date]
+  // In-season sports first, and open on one of them.
+  const sports = useMemo(
+    () =>
+      [...(sportsState.data ?? [])].sort(
+        (a, b) =>
+          Number(b.season === "in-season") - Number(a.season === "in-season")
+      ),
+    [sportsState.data]
   );
+  const sport = chosen ?? sports[0]?.key ?? "";
+  const [retry, setRetry] = useState(0);
 
-  const sports = sportsState.data ?? [];
+  // Hold in the loading state until we know today's date and the sport.
+  const slateState = useApi(
+    () =>
+      date && sport
+        ? api.slate(sport, date)
+        : new Promise<never>(() => {}),
+    [sport, date, retry]
+  );
+  const status = slateState.data?.status ?? "ok";
+
+  // The server keeps loading after it answers "pending", so check back.
+  useEffect(() => setRetry(0), [sport, date]);
+  useEffect(() => {
+    if (slateState.loading || status !== "pending" || retry >= MAX_RETRIES) return;
+    const timer = setTimeout(() => setRetry((n) => n + 1), 8000);
+    return () => clearTimeout(timer);
+  }, [slateState.loading, status, retry]);
+
   const picks = slateState.data?.picks ?? [];
 
   const groups = useMemo(() => bucketize(picks), [picks]);
@@ -54,7 +79,7 @@ export default function Dashboard() {
           {sportsState.loading ? (
             <TabsSkeleton />
           ) : (
-            <SportTabs sports={sports} active={sport} onSelect={setSport} />
+            <SportTabs sports={sports} active={sport} onSelect={setChosen} />
           )}
 
           <label className="flex items-center gap-2 self-start rounded-lg border border-border bg-surface px-3 py-2 text-sm sm:self-auto">
@@ -69,17 +94,37 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {slateState.loading ? (
-        <BoardSkeleton />
-      ) : slateState.error ? (
+      {slateState.error ? (
         <ErrorState message={slateState.error} />
+      ) : sportsState.error ? (
+        <ErrorState message={sportsState.error} />
+      ) : slateState.loading && retry === 0 ? (
+        <BoardSkeleton />
+      ) : status === "pending" ? (
+        <NoticeState
+          title={
+            retry < MAX_RETRIES
+              ? "Still loading live data…"
+              : "Live data is taking too long."
+          }
+          detail={
+            retry < MAX_RETRIES
+              ? "This can take a minute the first time. The page will update by itself."
+              : "One of the data sources may be down. Try again in a few minutes."
+          }
+        />
+      ) : status === "unavailable" ? (
+        <NoticeState
+          title="Live data is down right now."
+          detail="This isn't an empty slate: the odds or stats source failed. Try again in a few minutes."
+        />
       ) : picks.length === 0 ? (
         <EmptyState />
       ) : (
         <>
           <SummaryBar picks={picks} groups={groups} />
 
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
             <Section
               title="Strong Overs"
               hint="High-confidence overs"
@@ -99,6 +144,13 @@ export default function Dashboard() {
               hint="High-confidence unders"
               dot="bg-rose-400"
               picks={groups.strongUnder}
+              sport={sport}
+            />
+            <Section
+              title="Trending Unders"
+              hint="Momentum fading"
+              dot="bg-orange-400"
+              picks={groups.trendingUnder}
               sport={sport}
             />
           </div>
@@ -344,6 +396,18 @@ function ErrorState({ message }: { message: string }) {
       <div className="mt-2 text-rose-300/60">
         Is the API running at <code>{API_BASE}</code>?
       </div>
+    </div>
+  );
+}
+
+function NoticeState({ title, detail }: { title: string; detail: string }) {
+  return (
+    <div
+      role="status"
+      className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-8 text-center text-sm text-amber-200"
+    >
+      <div className="font-semibold">{title}</div>
+      <div className="mt-1 text-amber-200/80">{detail}</div>
     </div>
   );
 }

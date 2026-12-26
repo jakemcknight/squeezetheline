@@ -22,6 +22,7 @@ meaningfully slower than the NBA one-shot LeagueGameLog call.
 """
 
 import datetime
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 import pandas as pd
@@ -261,7 +262,7 @@ def _slate_teams(league: str, team_codes, session: requests.Session) -> list[dic
         # Exact abbreviation/name handles MLB/NFL; substring (either direction)
         # bridges NCAAF naming gaps like "Ohio State" vs "Ohio State Buckeyes".
         if (abbr in wanted or disp in wanted
-                or any(w and (w in disp or disp in w) for w in wanted)):
+                or any(len(w) > 4 and (w in disp or disp in w) for w in wanted)):
             out.append(t)
     return out
 
@@ -578,6 +579,8 @@ def get_player_gamelog(league: str, athlete_id: str, season: int,
     events_meta = data.get("events", {}) or {}
     out = []
     for season_type in data.get("seasonTypes", []) or []:
+        if "preseason" in str(season_type.get("displayName", "")).lower():
+            continue  # exhibition minutes would drag the averages down
         for category in season_type.get("categories", []) or []:
             for ev in category.get("events", []) or []:
                 eid = ev.get("eventId")
@@ -624,11 +627,11 @@ def get_slate_stats(league: str, team_codes=None, player_names=None,
     sport = _sport_for(league)
     rmap = _roster_map(league, team_codes, sess)
 
-    # Soccer: select roster players by token-set identity as well as exact name,
-    # so reversed/non-Western prop names ("Heung-Min Son") still resolve to the
-    # roster ("Son Heung-Min"). Rows are labeled with the ESPN roster name; the
+    # Select roster players by token-set identity as well as exact name, so
+    # reversed names ("Heung-Min Son") and suffixes ("Jimmy Butler" vs "Jimmy
+    # Butler III") still resolve. Rows are labeled with the ESPN roster name; the
     # caller reconciles prop names to those via match_names_by_tokens.
-    if sport == "soccer" and player_names:
+    if player_names:
         wanted_norm = {_norm(n) for n in player_names}
         wanted_tokens = {name_tokens(n) for n in player_names}
 
@@ -636,17 +639,16 @@ def get_slate_stats(league: str, team_codes=None, player_names=None,
             return (_norm(meta["name"]) in wanted_norm
                     or name_tokens(meta["name"]) in wanted_tokens)
     else:
-        wanted = {_norm(n) for n in player_names} if player_names else None
-
         def _is_wanted(meta) -> bool:
-            return wanted is None or _norm(meta["name"]) in wanted
+            return True
 
-    rows = []
-    for key, meta in rmap.items():
-        if not _is_wanted(meta):
-            continue
-        for g in get_player_gamelog(league, meta["player_id"], season, session=sess):
-            rows.append({"name": meta["name"], "team-code": meta["team-code"], **g})
+    players = [m for m in rmap.values() if _is_wanted(m)]
+    # One request per player; a few at a time keeps a full NBA night to seconds.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        logs = pool.map(
+            lambda m: get_player_gamelog(league, m["player_id"], season, session=sess), players)
+        rows = [{"name": m["name"], "team-code": m["team-code"], **g}
+                for m, games in zip(players, logs) for g in games]
     return _finalize_stats(rows, sport)
 
 

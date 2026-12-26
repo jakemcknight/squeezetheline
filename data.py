@@ -1,4 +1,5 @@
 import os
+from functools import lru_cache
 
 import pandas as pd
 from unidecode import unidecode
@@ -69,6 +70,39 @@ def load_historical_data() -> pd.DataFrame:
     return pd.DataFrame()
 
 
+_CAREER_COLUMNS = ["player", "team_code", "opponent_code", "game_gameday", "game_loc",
+                   "game_home-code", "min", "pts", "reb", "ast", "threefm", "stl", "blk"]
+
+
+@lru_cache(maxsize=1)
+def _career_games() -> pd.DataFrame:
+    path = HISTORICAL_DATA_PATH if os.path.exists(HISTORICAL_DATA_PATH) else HISTORICAL_DATA_GZ_PATH
+    if not os.path.exists(path):
+        return pd.DataFrame()
+    text = ["player", "team_code", "opponent_code", "game_gameday", "game_loc", "game_home-code"]
+    return pd.read_csv(path, usecols=lambda c: c in _CAREER_COLUMNS, dtype={c: "category" for c in text},
+                       low_memory=False)
+
+
+def load_career_games(names) -> pd.DataFrame:
+    """Career box scores for the given players only.
+
+    The full file takes over 500 MB in memory, more than the API server has, and
+    it was being re-read for every stat. This keeps one compact copy and hands
+    out just the rows a slate needs.
+    """
+    games = _career_games()
+    if games.empty:
+        return games
+    games = games[games["player"].isin(set(names))].copy()
+    for col in games.columns:
+        if isinstance(games[col].dtype, pd.CategoricalDtype):
+            games[col] = games[col].astype(object)
+        else:
+            games[col] = pd.to_numeric(games[col], errors="coerce").fillna(0)
+    return games
+
+
 def save_historical_data(df: pd.DataFrame):
     """Save historical data locally (uncompressed). The .csv.gz in the repo
     is the deploy snapshot — refresh it manually when needed."""
@@ -118,7 +152,9 @@ def prepare_stats(stats: pd.DataFrame, positions: pd.DataFrame) -> pd.DataFrame:
     Expects stats to already have: name, team-code, gameday, minutes, points,
     rebounds, assists (as produced by scrapers.nba.get_current_season_stats).
     """
+    # Both sides, or anyone whose name gets normalized ("Jr.", "III") drops out.
     positions = normalize_names(positions.copy())
+    stats = normalize_names(stats.copy()) if "name" in stats.columns else stats
     df = stats.merge(positions, on="name", how="left")
     df = df[~df["position"].isna()]
     df = df.sort_values("gameday", ascending=False)
@@ -135,6 +171,21 @@ def prepare_props(props: pd.DataFrame) -> pd.DataFrame:
     if "team" in props.columns:
         group_cols.append("team")
     props = props.groupby(group_cols)["spread"].max().reset_index()
+    return props
+
+
+def match_prop_names(props: pd.DataFrame, stats: pd.DataFrame) -> pd.DataFrame:
+    """Relabel prepared props with the stats feed's spelling of each player.
+
+    Sportsbooks and ESPN disagree on suffixes, accents and name order. Players
+    with no match keep their name and simply get no projection.
+    """
+    if props.empty or stats.empty:
+        return props
+    from scrapers.espn import match_names_by_tokens
+    alias = match_names_by_tokens(props["name"].dropna().unique(), stats["name"].dropna().unique())
+    props = props.copy()
+    props["name"] = props["name"].map(lambda n: alias.get(n, n))
     return props
 
 

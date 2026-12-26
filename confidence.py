@@ -28,6 +28,12 @@ PRIOR_GAMES = 10
 SUSPICIOUS_GAP = 1.25
 SUSPICIOUS_CAP = 40
 
+# Same cap when the player's workload has moved against the pick: an over on
+# someone being used much less lately, or an under on someone used much more.
+# Season averages describe a role the player no longer has.
+ROLE_SHRANK = 0.7
+ROLE_GREW = 1.4
+
 
 def _num(value) -> Optional[float]:
     try:
@@ -50,6 +56,16 @@ def side_for(projection: float, line: float) -> str:
     return "over" if projection >= line else "under"
 
 
+def role_changed(side: str, usage_recent, usage_season) -> bool:
+    """True when recent workload contradicts the pick. The +1 keeps tiny
+    workloads (1 target vs 2) from looking like big swings."""
+    recent, season = _num(usage_recent), _num(usage_season)
+    if recent is None or season is None:
+        return False
+    ratio = (recent + 1) / (season + 1)
+    return ratio < ROLE_SHRANK if side == "over" else ratio > ROLE_GREW
+
+
 def _agreement(over_rate: float, side: str) -> float:
     """-1..1: how strongly an over rate (0-1) backs `side`. 75% is full marks."""
     signed = over_rate - 0.5 if side == "over" else 0.5 - over_rate
@@ -57,7 +73,8 @@ def _agreement(over_rate: float, side: str) -> float:
 
 
 def score(projection, line, std_dev=None, overs=None, games=None,
-          history_over_pct=None, defense_rank=None) -> float:
+          history_over_pct=None, defense_rank=None,
+          usage_recent=None, usage_season=None) -> float:
     """Confidence (0-100) in the side the projection points to.
 
     projection, line   the projection and the posted line
@@ -65,6 +82,7 @@ def score(projection, line, std_dev=None, overs=None, games=None,
     overs, games       games over this line, and games played, this season
     history_over_pct   career % over this line; None when there is no career data
     defense_rank       opponent rank vs the position (1 = toughest, 30 = softest)
+    usage_recent, usage_season   targets, carries, attempts or minutes per game
 
     Evidence that isn't available is left out of the total instead of being
     guessed, and the rest is scaled back up to 0-100.
@@ -98,7 +116,8 @@ def score(projection, line, std_dev=None, overs=None, games=None,
         points += DEFENSE_POINTS * max(0.0, min(1.0, helps / 15))
         available += DEFENSE_POINTS
 
-    limit = SUSPICIOUS_CAP if gap > SUSPICIOUS_GAP else 100
+    doubtful = gap > SUSPICIOUS_GAP or role_changed(side, usage_recent, usage_season)
+    limit = SUSPICIOUS_CAP if doubtful else 100
     return round(max(0.0, min(limit, 100 * points / available)), 1)
 
 

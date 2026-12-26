@@ -27,7 +27,7 @@ export function SportTabs({
           >
             <span className="text-base leading-none">{s.icon}</span>
             <span>{s.name}</span>
-            {s.active ? (
+            {s.season === "in-season" ? (
               <span className="ml-0.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" title="In season" />
             ) : (
               <span className="ml-0.5 inline-block h-1.5 w-1.5 rounded-full bg-slate-600" title="Offseason" />

@@ -46,7 +46,7 @@ from config import (  # noqa: E402
     team_name_to_code,
     TEAM_NAME_TO_CODE_BY_SPORT,
 )
-from data import prepare_stats, prepare_props  # noqa: E402
+from data import match_prop_names, prepare_props, prepare_stats  # noqa: E402
 from analysis import analyze_stat, build_player_summaries  # noqa: E402
 import confidence as confidence_model  # noqa: E402
 import soccer_model  # noqa: E402  (soccer Poisson projection model)
@@ -62,7 +62,6 @@ from scrapers.sources import (  # noqa: E402
     get_defense_by_position,
     get_injury_report,
 )
-from scrapers.espn import match_names_by_tokens  # noqa: E402
 
 from models import (  # noqa: E402  (backend's own models)
     GameLog,
@@ -78,14 +77,33 @@ from providers.base import DataProvider  # noqa: E402
 
 # --- Static per-sport presentation metadata (config doesn't carry these). ----
 _SPORT_META = {
-    "basketball_nba": ("National Basketball Association", "\U0001f3c0", "in-season"),
-    "basketball_wnba": ("Women's National Basketball Association", "\U0001f3c0", "in-season"),
-    "basketball_ncaab": ("NCAA Basketball", "\U0001f3c0", "offseason"),
-    "baseball_mlb": ("Major League Baseball", "⚾", "in-season"),
-    "americanfootball_nfl": ("National Football League", "\U0001f3c8", "offseason"),
-    "americanfootball_ncaaf": ("NCAA Football", "\U0001f393", "offseason"),
-    "soccer_fifa_world_cup": ("FIFA World Cup 2026", "⚽", "in-season"),
+    "basketball_nba": ("National Basketball Association", "\U0001f3c0"),
+    "basketball_wnba": ("Women's National Basketball Association", "\U0001f3c0"),
+    "basketball_ncaab": ("NCAA Basketball", "\U0001f3c0"),
+    "baseball_mlb": ("Major League Baseball", "⚾"),
+    "americanfootball_nfl": ("National Football League", "\U0001f3c8"),
+    "americanfootball_ncaaf": ("NCAA Football", "\U0001f393"),
+    "soccer_fifa_world_cup": ("FIFA World Cup 2026", "⚽"),
 }
+
+# Months each league plays, so "in season" stays right without anyone editing it.
+_SEASON_MONTHS = {
+    "basketball_nba": {10, 11, 12, 1, 2, 3, 4, 5, 6},
+    "basketball_wnba": {5, 6, 7, 8, 9, 10},
+    "basketball_ncaab": {11, 12, 1, 2, 3, 4},
+    "baseball_mlb": {3, 4, 5, 6, 7, 8, 9, 10},
+    "americanfootball_nfl": {9, 10, 11, 12, 1, 2},
+    "americanfootball_ncaaf": {8, 9, 10, 11, 12, 1},
+}
+
+
+def _season_status(sport_key: str, today: Optional[datetime.date] = None) -> str:
+    today = today or datetime.date.today()
+    if sport_key == "soccer_fifa_world_cup":
+        playing = today.year == 2026 and today.month in (6, 7)
+    else:
+        playing = today.month in _SEASON_MONTHS.get(sport_key, set())
+    return "in-season" if playing else "offseason"
 
 # Sports that use the bespoke soccer projection model (Poisson + opponent +
 # position shrinkage) instead of the linear last-5/last-10/season blend.
@@ -146,13 +164,13 @@ class LiveProvider(DataProvider):
         sports: List[Sport] = []
         for name, cfg in active_sports().items():
             key = cfg["key"]
-            full_name, icon, season = _SPORT_META.get(key, (name, "\U0001f3c5", "in-season"))
+            full_name, icon = _SPORT_META.get(key, (name, "\U0001f3c5"))
             sports.append(Sport(
                 key=key,
                 name=name,
                 full_name=full_name,
                 icon=icon,
-                season=season,
+                season=_season_status(key),
                 active=bool(cfg.get("active")),
                 stat_types=list(cfg.get("stat_categories", [])),
             ))
@@ -277,21 +295,9 @@ class LiveProvider(DataProvider):
         df = prepare_stats(stats, positions)
         has_stats = not df.empty
 
-        # Soccer: the Odds API and ESPN order/spell names differently (e.g.
-        # "Heung-Min Son" vs "Son Heung-Min"). Reconcile the prop player names to
-        # the ESPN roster names (which the stats + positions use) by token-set
-        # identity so the props join to projections. Unmatched names pass through
-        # and simply get no projection — graceful, never a wrong join.
-        if sport_key == _SOCCER_KEY and not raw_props.empty and not df.empty:
-            alias = match_names_by_tokens(
-                raw_props["player"].dropna().unique().tolist(),
-                df["name"].dropna().unique().tolist(),
-            )
-            if alias:
-                raw_props = raw_props.copy()
-                raw_props["player"] = raw_props["player"].map(lambda n: alias.get(n, n))
-
-        props = prepare_props(raw_props.copy())
+        # Sportsbooks and ESPN spell names differently ("Heung-Min Son" vs "Son
+        # Heung-Min", missing "Jr."), so line them up before joining.
+        props = match_prop_names(prepare_props(raw_props.copy()), df)
         defense = get_defense_by_position(sport_key)
         game_times = get_game_times(game_date, sport_key)
 

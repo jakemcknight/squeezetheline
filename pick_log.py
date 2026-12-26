@@ -23,22 +23,13 @@ from zoneinfo import ZoneInfo
 import requests
 
 ET = ZoneInfo("America/New_York")
-DEFAULT_SPORT = "americanfootball_nfl"
+SPORTS = ["americanfootball_nfl", "basketball_nba"]
 TIMEOUT = 30
 
 # Leave a game alone until this long after kickoff, so partial box scores are
 # never graded. After VOID_AFTER, a player missing from the box score is void.
 FINAL_AFTER = dt.timedelta(hours=5)
 VOID_AFTER = dt.timedelta(hours=36)
-
-# What counts as "being used" for each stat.
-USAGE_STAT = {
-    "pass_yards": "pass_attempts", "pass_tds": "pass_attempts",
-    "completions": "pass_attempts", "interceptions": "pass_attempts",
-    "rush_yards": "rush_attempts", "rush_attempts": "rush_attempts",
-    "receptions": "targets", "receiving_yards": "targets",
-}
-
 
 # --- storage ----------------------------------------------------------------
 
@@ -70,8 +61,8 @@ class SupabaseStore:
             )
             if not resp.ok:
                 # Only the summary: the workflow log is public, the rows aren't.
-                raise SystemExit(f"Supabase rejected the save ({resp.status_code}): "
-                                 f"{resp.json().get('message', '')}")
+                raise RuntimeError(f"Supabase rejected the save ({resp.status_code}): "
+                                   f"{resp.json().get('message', '')}")
 
 
 class FileStore:
@@ -135,9 +126,10 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
     import pandas as pd
     from analysis import analyze_stat
     from config import stat_configs_for, team_name_to_code
-    from data import prepare_props, prepare_stats
+    from data import match_prop_names, prepare_props, prepare_stats
+    from scrapers.espn import name_tokens
     from scrapers.odds_api import get_event_props, get_events_for_date
-    from scrapers.sources import get_injury_report, get_positions, get_season_stats
+    from scrapers.sources import get_defense_by_position, get_injury_report, get_positions, get_season_stats
 
     today = now.astimezone(ET).date()
     events = [e for e in get_events_for_date(today, sport) if _parse_time(e["commence_time"]) > now]
@@ -155,7 +147,7 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
 
     raw = pd.DataFrame(raw)
     props = prepare_props(raw)
-    prices = {(r["type"], r["player"], float(r["spread"])): r for r in raw.to_dict("records")}
+    prices = {(r["type"], name_tokens(r["player"]), float(r["spread"])): r for r in raw.to_dict("records")}
     teams, players = list(games), sorted(raw["player"].dropna().unique())
     stats = prepare_stats(
         get_season_stats(sport, team_codes=teams, player_names=players),
@@ -163,6 +155,8 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
     )
     if stats.empty:
         return []
+    props = match_prop_names(props, stats)
+    defense = get_defense_by_position(sport)
     injuries = get_injury_report(sport)
     if not injuries.empty:  # ESPN also lists healthy players, as "Active"
         injuries = injuries[injuries["status"] != "Active"]
@@ -170,16 +164,14 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
 
     rows = []
     for stat, prop_type, label in stat_configs_for(sport):
-        result = analyze_stat(stat, prop_type, stats, props, games, pd.DataFrame(),
+        result = analyze_stat(stat, prop_type, stats, props, games, defense,
                               game_date=today, sport_key=sport)
         for r in result.to_dict("records"):
             event = event_by_team.get(r["team-code"])
             if event is None or _clean(r["projection"]) is None:
                 continue
             line = float(r["spread"])
-            price = prices.get((prop_type, r["name"], line), {})
-            used = stats[stats["name"] == r["name"]].sort_values("gameday", ascending=False)
-            used = used[USAGE_STAT[stat]] if USAGE_STAT.get(stat) in used else None
+            price = prices.get((prop_type, name_tokens(r["name"]), line), {})
             injury = injured.get(r["name"], {})
             rows.append({
                 "id": pick_id("model", today, r["name"], stat),
@@ -195,8 +187,8 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
                 "confidence": _round(r["confidence"], 1), "confidence_v1": _round(r["confidence_v1"], 1),
                 "over_rate": _round((r["hit%"] or 0) / 100, 3), "games": None if _clean(r["games"]) is None else int(r["games"]),
                 "std_dev": _round(r["std_dev"]),
-                "usage_recent": None if used is None else _round(used.head(3).mean()),
-                "usage_season": None if used is None else _round(used.mean()),
+                "usage_recent": _round(r["usage_recent"]),
+                "usage_season": _round(r["usage_season"]),
                 "injury_status": injury.get("status") or None,
                 "on_board": False, "review_rank": None, "note": None,
                 "saved_at": now.isoformat(timespec="seconds"),
@@ -262,6 +254,8 @@ def miss_reason(row: dict) -> str:
 
 
 def grade(store, sport: str, now: dt.datetime) -> dict:
+    from analysis import USAGE_STAT
+    from scrapers.espn import name_tokens
     from scrapers.sources import get_season_stats
 
     due = [r for r in store.rows(sport=sport, result="pending")
@@ -274,11 +268,11 @@ def grade(store, sport: str, now: dt.datetime) -> dict:
     )
     logs: dict = {}
     for g in stats.to_dict("records"):
-        logs.setdefault(g["name"], []).append(g)
+        logs.setdefault(name_tokens(g["name"]), []).append(g)
 
     def box_score(row):
         kickoff = _parse_time(row["commence_time"]).replace(tzinfo=None)
-        for g in logs.get(row["player"], []):
+        for g in logs.get(name_tokens(row["player"]), []):
             if abs(g["gameday"].to_pydatetime() - kickoff) < dt.timedelta(hours=12):
                 return g
         return None
@@ -330,7 +324,7 @@ def report(store, sport: str) -> str:
     model = [r for r in graded if r["source"] == "model"]
     review = [r for r in graded if r["source"] == "review"]
     head = "| | Record | Win rate | Margin |\n|---|---|---|---|"
-    out = ["## Pick log", f"{len(model)} graded model picks. Break-even at -110 is about 52.4%.", ""]
+    out = [f"## Pick log: {sport}", f"{len(model)} graded model picks. Break-even at -110 is about 52.4%.", ""]
     if len(model) < MIN_SAMPLE:
         out += [f"**Too early to tune the formula** (waiting for {MIN_SAMPLE}).", ""]
     out += [head, f"| All model picks | {_record(model)} |",
@@ -360,15 +354,24 @@ def report(store, sport: str) -> str:
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=["save", "grade", "report"])
-    parser.add_argument("--sport", default=DEFAULT_SPORT)
+    parser.add_argument("--sport", choices=SPORTS, help="default: every sport")
     args = parser.parse_args(argv)
     store, now = get_store(), dt.datetime.now(dt.timezone.utc)
-    if args.command == "save":
-        print(f"Saved {save(store, args.sport, now)} picks.")
-    elif args.command == "grade":
-        print("Graded:", ", ".join(f"{k} {v}" for k, v in grade(store, args.sport, now).items()))
-    else:
-        print(report(store, args.sport))
+    failed = False
+    for sport in [args.sport] if args.sport else SPORTS:
+        try:
+            if args.command == "save":
+                print(f"{sport}: saved {save(store, sport, now)} picks.")
+            elif args.command == "grade":
+                counts = grade(store, sport, now)
+                print(f"{sport}: graded", ", ".join(f"{k} {v}" for k, v in counts.items()))
+            else:
+                print(report(store, sport), "\n")
+        except Exception as exc:  # one sport's outage shouldn't cost the other
+            print(f"{sport}: failed ({type(exc).__name__}: {str(exc)[:200]})")
+            failed = True
+    if failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
