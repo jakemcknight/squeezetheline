@@ -110,7 +110,7 @@ def get_defense_by_position(sport_key: str = "basketball_nba") -> pd.DataFrame:
     try:
         return _defense(sport_key)
     except Exception as e:  # a bonus signal: never let it take down the board
-        print(f"  defense ranks unavailable ({type(e).__name__})")
+        print(f"  defense ranks unavailable ({type(e).__name__}: {e})")
         return pd.DataFrame()
 
 

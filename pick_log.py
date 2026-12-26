@@ -125,7 +125,7 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
     """One row per projectable prop in today's games that haven't kicked off."""
     import pandas as pd
     from analysis import analyze_stat
-    from config import stat_configs_for, team_name_to_code
+    from config import TEAM_CODE_MAP, stat_configs_for, team_name_to_code
     from data import match_prop_names, prepare_props, prepare_stats
     from scrapers.espn import name_tokens
     from scrapers.odds_api import get_event_props, get_events_for_date
@@ -157,6 +157,10 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
         return []
     props = match_prop_names(props, stats)
     defense = get_defense_by_position(sport)
+    if not defense.empty:
+        ours = {TEAM_CODE_MAP.get(t, t) for t in defense["team"]}
+        missing = sorted(set(teams) - ours)
+        print(f"  defense ranks loaded; teams without one: {missing or 'none'}")
     injuries = get_injury_report(sport)
     if not injuries.empty:  # ESPN also lists healthy players, as "Active"
         injuries = injuries[injuries["status"] != "Active"]

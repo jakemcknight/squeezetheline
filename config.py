@@ -362,6 +362,8 @@ TEAM_CODE_MAP = {
     "NY": "NYK",
     "CHA": "CHH",
     "PHO": "PHX",
+    "UTAH": "UTA",
+    "WSH": "WAS",
 }
 
 # nba_api team abbreviations → NatStat-style codes (for historical data consistency)
