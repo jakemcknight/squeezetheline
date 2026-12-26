@@ -162,7 +162,7 @@ Variables tab.
 
 `.github/workflows/pick-log.yml` saves every NFL prop before kickoff and grades
 it the next morning (`pick_log.py`). It needs the repository secrets
-`PROPLINE_API_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, and the table
+`PROPLINE_API_KEY` and `SUPABASE_SERVICE_ROLE_KEY`, and the table
 in `pick_log_schema.sql`. The log is private because PropLine's terms don't allow
 republishing its data in bulk. GitHub pauses scheduled workflows on public repos
 after 60 days without repo activity.

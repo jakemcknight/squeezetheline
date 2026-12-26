@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 20
     env:
       PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_URL: https://eeajjxmplimwyffzyanx.supabase.co  # not a secret
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       COMMAND: ${{ inputs.command || (github.event.schedule == '15 13 * * *' && 'grade') || 'save' }}
     steps:
