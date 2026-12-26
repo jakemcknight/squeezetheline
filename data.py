@@ -2,6 +2,7 @@ import os
 from functools import lru_cache
 
 import pandas as pd
+from pandas.api.types import union_categoricals
 from unidecode import unidecode
 
 from config import DATA_DIR
@@ -80,8 +81,17 @@ def _career_games() -> pd.DataFrame:
     if not os.path.exists(path):
         return pd.DataFrame()
     text = ["player", "team_code", "opponent_code", "game_gameday", "game_loc", "game_home-code"]
-    return pd.read_csv(path, usecols=lambda c: c in _CAREER_COLUMNS, dtype={c: "category" for c in text},
-                       low_memory=False)
+    # In chunks: parsing the file in one go briefly needs over 600 MB.
+    chunks = list(pd.read_csv(path, usecols=lambda c: c in _CAREER_COLUMNS, chunksize=20_000, low_memory=False,
+                              dtype={c: "category" for c in text}))
+    columns = {}
+    for col in chunks[0].columns:
+        if col in text:
+            columns[col] = union_categoricals([c[col] for c in chunks])
+        else:
+            columns[col] = pd.concat([pd.to_numeric(c[col], errors="coerce") for c in chunks],
+                                     ignore_index=True).fillna(0).astype("float32")
+    return pd.DataFrame(columns)
 
 
 def load_career_games(names) -> pd.DataFrame:
@@ -99,7 +109,7 @@ def load_career_games(names) -> pd.DataFrame:
         if isinstance(games[col].dtype, pd.CategoricalDtype):
             games[col] = games[col].astype(object)
         else:
-            games[col] = pd.to_numeric(games[col], errors="coerce").fillna(0)
+            games[col] = games[col].astype("float64")
     return games
 
 
@@ -170,8 +180,11 @@ def prepare_props(props: pd.DataFrame) -> pd.DataFrame:
     group_cols = ["type", "name"]
     if "team" in props.columns:
         group_cols.append("team")
-    props = props.groupby(group_cols)["spread"].max().reset_index()
-    return props
+    best = props.groupby(group_cols)["spread"].max().reset_index()
+    if {"price", "under_price"}.issubset(props.columns):  # keep the odds for that line
+        odds = props[group_cols + ["spread", "price", "under_price"]]
+        best = best.merge(odds.drop_duplicates(group_cols + ["spread"]), how="left")
+    return best
 
 
 def match_prop_names(props: pd.DataFrame, stats: pd.DataFrame) -> pd.DataFrame:

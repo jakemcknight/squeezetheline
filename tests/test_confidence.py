@@ -59,3 +59,27 @@ def test_role_moving_against_the_pick_caps_confidence():
     assert not c.role_changed("over", 5.33, 6.77)
     assert not c.role_changed("over", 1, 1.5)
     assert not c.role_changed("over", None, 5)
+
+
+def test_heavy_favorites_need_evidence_beyond_the_price():
+    pick = dict(projection=0.82, line=1.5, std_dev=0.8, overs=4, games=28)
+    even = c.score(**pick, price_over=-110, price_under=-110)
+    favorite = c.score(**pick, price_over=176, price_under=-238)
+    assert even == c.score(**pick) and favorite < even - 25
+    # An underdog the numbers like is worth more than the same case at even money.
+    assert c.score(**pick, price_over=-150, price_under=125) >= even
+
+
+def test_fair_over():
+    assert c.fair_over(-110, -110) == 0.5
+    assert c.fair_over(None, -110) == 0.5
+    assert 0.33 < c.fair_over(176, -238) < 0.35
+
+
+def test_prices_follow_the_line_that_is_used():
+    import data
+    import pandas as pd
+    props = data.prepare_props(pd.DataFrame([
+        {"type": "T", "player": "A", "spread": 9.5, "price": -200, "under_price": 160},
+        {"type": "T", "player": "A", "spread": 10.5, "price": -110, "under_price": -110}]))
+    assert props[["spread", "price"]].values.tolist() == [[10.5, -110]]

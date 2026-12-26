@@ -287,6 +287,7 @@ def analyze_stat(
             history_over_pct=r["history_hit%"] if has_career else None,
             defense_rank=r["rank"],
             usage_recent=r["usage_recent"], usage_season=r["usage_season"],
+            price_over=r.get("price"), price_under=r.get("under_price"),
         ), axis=1,
     )
     # The previous formula, kept for the pick log's old-vs-new comparison.

@@ -8,6 +8,7 @@ how each score band really performs, which is what it should be tuned against.
 """
 from __future__ import annotations
 
+from statistics import NormalDist
 from typing import Optional
 
 # Most points each kind of evidence can add. Hit rate and career history can
@@ -17,8 +18,8 @@ HIT_POINTS = 25
 HISTORY_POINTS = 20
 DEFENSE_POINTS = 15
 
-# Hit rates are pulled toward 50% as if we had also seen this many coin-flip
-# games, so 3-for-3 doesn't outrank 9-for-13.
+# Hit rates are pulled toward the market's estimate (50% without prices) as if we
+# had also seen this many games at that rate, so 3-for-3 doesn't outrank 9-for-13.
 PRIOR_GAMES = 10
 
 # When a line sits this many typical swings from the projection, the sportsbook
@@ -66,15 +67,28 @@ def role_changed(side: str, usage_recent, usage_season) -> bool:
     return ratio < ROLE_SHRANK if side == "over" else ratio > ROLE_GREW
 
 
-def _agreement(over_rate: float, side: str) -> float:
-    """-1..1: how strongly an over rate (0-1) backs `side`. 75% is full marks."""
-    signed = over_rate - 0.5 if side == "over" else 0.5 - over_rate
+def fair_over(price_over, price_under) -> float:
+    """The market's own chance of the over, with the book's cut removed.
+    0.5 when either price is missing."""
+    chances = []
+    for price in (_num(price_over), _num(price_under)):
+        if not price:
+            return 0.5
+        chances.append(100 / (price + 100) if price > 0 else -price / (100 - price))
+    return chances[0] / sum(chances)
+
+
+def _agreement(over_rate: float, side: str, fair: float = 0.5) -> float:
+    """-1..1: how far an over rate (0-1) backs `side` beyond the market's own
+    estimate. 25 points better than the market is full marks."""
+    signed = over_rate - fair if side == "over" else fair - over_rate
     return max(-1.0, min(1.0, signed / 0.25))
 
 
 def score(projection, line, std_dev=None, overs=None, games=None,
           history_over_pct=None, defense_rank=None,
-          usage_recent=None, usage_season=None) -> float:
+          usage_recent=None, usage_season=None,
+          price_over=None, price_under=None) -> float:
     """Confidence (0-100) in the side the projection points to.
 
     projection, line   the projection and the posted line
@@ -83,6 +97,8 @@ def score(projection, line, std_dev=None, overs=None, games=None,
     history_over_pct   career % over this line; None when there is no career data
     defense_rank       opponent rank vs the position (1 = toughest, 30 = softest)
     usage_recent, usage_season   targets, carries, attempts or minutes per game
+    price_over, price_under      American odds. A -230 favorite is expected to
+                       win often, so only evidence beyond the price counts.
 
     Evidence that isn't available is left out of the total instead of being
     guessed, and the rest is scaled back up to 0-100.
@@ -96,18 +112,22 @@ def score(projection, line, std_dev=None, overs=None, games=None,
     # 10 NBA points aren't treated as the same size of edge.
     swing = max(_num(std_dev) or 0.0, 0.25 * abs(line), 0.5)
     gap = abs(projection - line) / swing
-    points = EDGE_POINTS * min(1.0, gap)
+    # Lopsided odds mean the market's real expectation sits off the posted line.
+    fair = fair_over(price_over, price_under)
+    expected = line + swing * NormalDist().inv_cdf(min(0.99, max(0.01, fair)))
+    value = (projection - expected if side == "over" else expected - projection) / swing
+    points = EDGE_POINTS * max(0.0, min(1.0, value))
     available = EDGE_POINTS
 
     overs, games = _num(overs), _num(games)
     if overs is not None and games:
-        rate = (overs + PRIOR_GAMES / 2) / (games + PRIOR_GAMES)
-        points += HIT_POINTS * _agreement(rate, side)
+        rate = (overs + PRIOR_GAMES * fair) / (games + PRIOR_GAMES)
+        points += HIT_POINTS * _agreement(rate, side, fair)
         available += HIT_POINTS
 
     history = _num(history_over_pct)
     if history is not None:
-        points += HISTORY_POINTS * _agreement(history / 100, side)
+        points += HISTORY_POINTS * _agreement(history / 100, side, fair)
         available += HISTORY_POINTS
 
     rank = _num(defense_rank)
