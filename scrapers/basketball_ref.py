@@ -33,7 +33,9 @@ _defense_cache: dict = {}
 
 
 def _heading(cell) -> str:
-    return cell.get_text(" ", strip=True).replace("Sort:", "").strip().upper()
+    # Some headings hold two labels ("Sort: Position", "Sort: POS" for phones).
+    words = cell.get_text(" ", strip=True).upper().split()
+    return words[-1] if words else ""
 
 
 def parse_defense(html: str) -> pd.DataFrame:

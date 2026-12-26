@@ -3,7 +3,7 @@ import pytest
 
 from scrapers import basketball_ref as br
 
-HEADS = ["Sort: POS", "Sort: Team", "Sort: PTS", "Sort: FG%", "Sort: FT%", "Sort: 3PM",
+HEADS = ["<span>Sort: Position</span><span>Sort: POS</span>", "Sort: Team", "Sort: PTS", "Sort: FG%", "Sort: FT%", "Sort: 3PM",
          "Sort: REB", "Sort: AST", "Sort: STL", "Sort: BLK", "Sort: TO"]
 
 
