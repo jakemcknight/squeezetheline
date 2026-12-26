@@ -59,6 +59,9 @@ def test_role_moving_against_the_pick_caps_confidence():
     assert not c.role_changed("over", 5.33, 6.77)
     assert not c.role_changed("over", 1, 1.5)
     assert not c.role_changed("over", None, 5)
+    # Minutes are steadier than targets, so 31 -> 23 counts.
+    assert c.role_changed("over", 23, 30.7)
+    assert not c.role_changed("over", 24.7, 28.7)
 
 
 def test_heavy_favorites_need_evidence_beyond_the_price():

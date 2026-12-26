@@ -32,8 +32,11 @@ SUSPICIOUS_CAP = 40
 # Same cap when the player's workload has moved against the pick: an over on
 # someone being used much less lately, or an under on someone used much more.
 # Season averages describe a role the player no longer has.
-ROLE_SHRANK = 0.7
-ROLE_GREW = 1.4
+ROLE_SHRANK, ROLE_GREW = 0.7, 1.4
+# Minutes, or a starter's carries and attempts, barely move from game to game, so
+# smaller shifts mean something. "Big" is this many per game.
+BIG_WORKLOAD = 12
+BIG_ROLE_SHRANK, BIG_ROLE_GREW = 0.8, 1.25
 
 
 def _num(value) -> Optional[float]:
@@ -64,7 +67,10 @@ def role_changed(side: str, usage_recent, usage_season) -> bool:
     if recent is None or season is None:
         return False
     ratio = (recent + 1) / (season + 1)
-    return ratio < ROLE_SHRANK if side == "over" else ratio > ROLE_GREW
+    big = season >= BIG_WORKLOAD
+    if side == "over":
+        return ratio < (BIG_ROLE_SHRANK if big else ROLE_SHRANK)
+    return ratio > (BIG_ROLE_GREW if big else ROLE_GREW)
 
 
 def fair_over(price_over, price_under) -> float:
