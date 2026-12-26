@@ -52,7 +52,8 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(odds_api, "get_event_props", props)
     monkeypatch.setattr(sources, "get_season_stats", lambda *a, **k: pd.DataFrame(state["games"]))
     monkeypatch.setattr(sources, "get_positions", lambda *a, **k: positions)
-    monkeypatch.setattr(sources, "get_injury_report", lambda *a, **k: pd.DataFrame())
+    monkeypatch.setattr(sources, "get_injury_report", lambda *a, **k: pd.DataFrame([
+        {"name": "Stefon Diggs", "status": "Active"}, {"name": "Bench Guy", "status": "Questionable"}]))
     return state, pick_log.FileStore(str(tmp_path / "log.json"))
 
 
@@ -82,7 +83,8 @@ def test_save_then_grade_round_trip(world):
     counts = pick_log.grade(store, NFL, KICKOFF + dt.timedelta(hours=12))
     assert (counts["won"], counts["lost"]) == (1, 1)
     bench = next(r for r in store.rows() if r["player"] == "Bench Guy")
-    assert bench["miss_reason"] == "barely_used"
+    assert (diggs["injury_status"], bench["injury_status"]) == (None, "Questionable")
+    assert bench["miss_reason"] == "injured"
 
     # Once started, a new save must not touch settled rows.
     assert pick_log.save(store, NFL, KICKOFF + dt.timedelta(hours=1)) == 0

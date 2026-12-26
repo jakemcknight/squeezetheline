@@ -164,6 +164,8 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
     if stats.empty:
         return []
     injuries = get_injury_report(sport)
+    if not injuries.empty:  # ESPN also lists healthy players, as "Active"
+        injuries = injuries[injuries["status"] != "Active"]
     injured = {} if injuries.empty else injuries.drop_duplicates("name").set_index("name").to_dict("index")
 
     rows = []
