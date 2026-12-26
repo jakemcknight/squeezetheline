@@ -68,7 +68,10 @@ class SupabaseStore:
                 self.url, params={"on_conflict": "id"}, json=rows[i:i + 500], timeout=TIMEOUT,
                 headers={**self.headers, "Prefer": "resolution=merge-duplicates,return=minimal"},
             )
-            resp.raise_for_status()
+            if not resp.ok:
+                # Only the summary: the workflow log is public, the rows aren't.
+                raise SystemExit(f"Supabase rejected the save ({resp.status_code}): "
+                                 f"{resp.json().get('message', '')}")
 
 
 class FileStore:
@@ -188,7 +191,7 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
                 "side": "over" if r["projection"] >= line else "under",
                 "projection": _round(r["projection"]),
                 "confidence": _round(r["confidence"], 1), "confidence_v1": _round(r["confidence_v1"], 1),
-                "over_rate": _round((r["hit%"] or 0) / 100, 3), "games": _clean(r["games"]),
+                "over_rate": _round((r["hit%"] or 0) / 100, 3), "games": None if _clean(r["games"]) is None else int(r["games"]),
                 "std_dev": _round(r["std_dev"]),
                 "usage_recent": None if used is None else _round(used.head(3).mean()),
                 "usage_season": None if used is None else _round(used.mean()),

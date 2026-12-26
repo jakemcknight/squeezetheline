@@ -29,6 +29,12 @@ def test_edge_is_measured_in_the_players_own_swing():
     assert points == 100 and yards < 15
 
 
+def test_line_far_from_usual_numbers_is_distrusted():
+    # A backup averaging 7 carries gets a 14.5 line because the starter is out.
+    assert c.score(7.11, 14.5, std_dev=3.9, overs=0, games=14) == 40
+    assert c.score(10.5, 14.5, std_dev=3.9, overs=0, games=14) > 72
+
+
 def test_small_samples_count_for_less():
     assert c.score(24, 20, 8, overs=3, games=3) < c.score(24, 20, 8, overs=13, games=13)
 

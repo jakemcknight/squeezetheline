@@ -64,6 +64,7 @@ def test_save_then_grade_round_trip(world):
     assert (diggs["line"], diggs["side"], diggs["result"]) == (41.5, "over", "pending")
     assert (diggs["price_over"], diggs["price_under"]) == (-115, -105)
     assert (diggs["over_rate"], diggs["games"]) == (0.8, 5)
+    assert type(diggs["games"]) is int  # the database rejects 5.0
     assert diggs["date"] == "2026-12-26"  # ET date although kickoff is the 27th in UTC
     assert diggs["on_board"] and diggs["confidence"] and diggs["confidence_v1"]
 

@@ -21,6 +21,13 @@ DEFENSE_POINTS = 15
 # games, so 3-for-3 doesn't outrank 9-for-13.
 PRIOR_GAMES = 10
 
+# When a line sits this many typical swings from the projection, the sportsbook
+# almost certainly knows something our averages don't (a new starter, an injury,
+# a changed role). That's a reason to doubt the projection, so confidence is
+# capped below any recommendation.
+SUSPICIOUS_GAP = 1.25
+SUSPICIOUS_CAP = 40
+
 
 def _num(value) -> Optional[float]:
     try:
@@ -70,7 +77,8 @@ def score(projection, line, std_dev=None, overs=None, games=None,
     # Gap measured in the player's own typical swing, so 10 receiving yards and
     # 10 NBA points aren't treated as the same size of edge.
     swing = max(_num(std_dev) or 0.0, 0.25 * abs(line), 0.5)
-    points = EDGE_POINTS * min(1.0, abs(projection - line) / swing)
+    gap = abs(projection - line) / swing
+    points = EDGE_POINTS * min(1.0, gap)
     available = EDGE_POINTS
 
     overs, games = _num(overs), _num(games)
@@ -90,7 +98,8 @@ def score(projection, line, std_dev=None, overs=None, games=None,
         points += DEFENSE_POINTS * max(0.0, min(1.0, helps / 15))
         available += DEFENSE_POINTS
 
-    return round(max(0.0, min(100.0, 100 * points / available)), 1)
+    limit = SUSPICIOUS_CAP if gap > SUSPICIOUS_GAP else 100
+    return round(max(0.0, min(limit, 100 * points / available)), 1)
 
 
 def score_v1(delta, last5, last10, line, hit_pct, history_pct, defense_rank) -> float:
