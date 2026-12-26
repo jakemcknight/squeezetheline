@@ -420,6 +420,7 @@ def _parse_football(stats: list, names: list) -> dict:
         "rush_attempts": _stat_value(stats, names, "rushingAttempts"),
         "rush_tds": _stat_value(stats, names, "rushingTouchdowns"),
         "receptions": _stat_value(stats, names, "receptions"),
+        "targets": _stat_value(stats, names, "receivingTargets"),
         "receiving_yards": _stat_value(stats, names, "receivingYards"),
         "receiving_tds": _stat_value(stats, names, "receivingTouchdowns"),
         # Football game logs carry no minutes; use 1.0 as a "played" flag so the
@@ -493,7 +494,7 @@ _SPORT_STAT_COLUMNS = {
                  "stolen_bases", "strikeouts_pitcher", "hits_allowed", "earned_runs", "outs"],
     "football": ["minutes", "pass_yards", "pass_tds", "completions", "pass_attempts",
                  "interceptions", "rush_yards", "rush_attempts", "rush_tds",
-                 "receptions", "receiving_yards", "receiving_tds"],
+                 "receptions", "targets", "receiving_yards", "receiving_tds"],
     "soccer": ["minutes", "started", "goals", "assists", "shots",
                "shots_on_target", "fouls", "yellow_cards", "red_cards", "cards"],
 }

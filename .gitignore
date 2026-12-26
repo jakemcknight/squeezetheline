@@ -42,3 +42,6 @@ nrfi/cache/
 nrfi/out/
 cfb/cache/
 cfb/out/
+
+# Pick log (private: provider terms do not allow republishing it)
+pick_log*.json

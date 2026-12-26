@@ -48,6 +48,7 @@ from config import (  # noqa: E402
 )
 from data import prepare_stats, prepare_props  # noqa: E402
 from analysis import analyze_stat, build_player_summaries  # noqa: E402
+import confidence as confidence_model  # noqa: E402
 import soccer_model  # noqa: E402  (soccer Poisson projection model)
 from scrapers.odds_api import (  # noqa: E402
     get_all_props,
@@ -395,16 +396,13 @@ class LiveProvider(DataProvider):
             return None
         line = float(line)
 
-        # Projection: recent-form-weighted blend of available windows.
         l5 = row.get(f"{stat_key}_5g")
         l10 = row.get(f"{stat_key}_10g")
         season = row.get(stat_key)
-        parts = [(l5, 0.5), (l10, 0.3), (season, 0.2)]
-        num = sum(_f(v) * w for v, w in parts if _isnum(v))
-        den = sum(w for v, w in parts if _isnum(v))
-        projection = round(num / den, 2) if den else line
+        projected = confidence_model.project(l5, l10, season)
+        projection = round(line if projected is None else projected, 2)
         edge = round(projection - line, 2)
-        side = "over" if edge >= 0 else "under"
+        side = confidence_model.side_for(projection, line)
 
         confidence = int(round(_f(row.get("confidence"), 0.0)))
         confidence = max(0, min(100, confidence))

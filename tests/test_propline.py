@@ -68,7 +68,8 @@ def test_main_line_beats_alternates_even_when_all_unflagged(propline):
                 + [{"name": "25+", "description": "A Player", "point": None, "price": 100}])
     reply["resp"] = _Resp(_odds(("draftkings", "player_points", outcomes)))
     assert odds_api.get_event_props("1") == [
-        {"type": "Total Points", "player": "A Player", "spread": 24.5}]
+        {"type": "Total Points", "player": "A Player", "spread": 24.5,
+         "price": -112, "under_price": -108, "book": "draftkings"}]
 
 
 def test_prefers_draftkings_then_falls_back(propline):
@@ -87,7 +88,7 @@ def test_mlb_runs_market_is_translated_both_ways(propline):
     props = odds_api.get_event_props("1", sport_key="baseball_mlb")
     requested = calls[0][1]["params"]["markets"].split(",")
     assert "batter_runs" in requested and "batter_runs_scored" not in requested
-    assert props == [{"type": "Runs", "player": "B", "spread": 0.5}]
+    assert [(p["type"], p["player"], p["spread"]) for p in props] == [("Runs", "B", 0.5)]
 
 
 def test_unknown_sport_is_empty_and_bad_key_or_limit_raises(propline):

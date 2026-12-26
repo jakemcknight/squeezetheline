@@ -1,0 +1,112 @@
+"""Projection and confidence score for over/under props.
+
+One place for the math, so the board (backend/providers/live.py), the analysis
+tables (analysis.py) and the pick log (pick_log.py) can't drift apart.
+
+Confidence is a 0-100 ranking score, NOT a win probability. pick_log.py records
+how each score band really performs, which is what it should be tuned against.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+# Most points each kind of evidence can add. Hit rate and career history can
+# also subtract that much when they contradict the pick.
+EDGE_POINTS = 40
+HIT_POINTS = 25
+HISTORY_POINTS = 20
+DEFENSE_POINTS = 15
+
+# Hit rates are pulled toward 50% as if we had also seen this many coin-flip
+# games, so 3-for-3 doesn't outrank 9-for-13.
+PRIOR_GAMES = 10
+
+
+def _num(value) -> Optional[float]:
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if value != value else value  # NaN
+
+
+def project(last5, last10, season) -> Optional[float]:
+    """Recent-form-weighted average of the windows that are available."""
+    parts = [(_num(last5), 0.5), (_num(last10), 0.3), (_num(season), 0.2)]
+    parts = [(v, w) for v, w in parts if v is not None]
+    if not parts:
+        return None
+    return sum(v * w for v, w in parts) / sum(w for _, w in parts)
+
+
+def side_for(projection: float, line: float) -> str:
+    return "over" if projection >= line else "under"
+
+
+def _agreement(over_rate: float, side: str) -> float:
+    """-1..1: how strongly an over rate (0-1) backs `side`. 75% is full marks."""
+    signed = over_rate - 0.5 if side == "over" else 0.5 - over_rate
+    return max(-1.0, min(1.0, signed / 0.25))
+
+
+def score(projection, line, std_dev=None, overs=None, games=None,
+          history_over_pct=None, defense_rank=None) -> float:
+    """Confidence (0-100) in the side the projection points to.
+
+    projection, line   the projection and the posted line
+    std_dev            the player's game-to-game spread in this stat
+    overs, games       games over this line, and games played, this season
+    history_over_pct   career % over this line; None when there is no career data
+    defense_rank       opponent rank vs the position (1 = toughest, 30 = softest)
+
+    Evidence that isn't available is left out of the total instead of being
+    guessed, and the rest is scaled back up to 0-100.
+    """
+    projection, line = _num(projection), _num(line)
+    if projection is None or line is None:
+        return 0.0
+    side = side_for(projection, line)
+
+    # Gap measured in the player's own typical swing, so 10 receiving yards and
+    # 10 NBA points aren't treated as the same size of edge.
+    swing = max(_num(std_dev) or 0.0, 0.25 * abs(line), 0.5)
+    points = EDGE_POINTS * min(1.0, abs(projection - line) / swing)
+    available = EDGE_POINTS
+
+    overs, games = _num(overs), _num(games)
+    if overs is not None and games:
+        rate = (overs + PRIOR_GAMES / 2) / (games + PRIOR_GAMES)
+        points += HIT_POINTS * _agreement(rate, side)
+        available += HIT_POINTS
+
+    history = _num(history_over_pct)
+    if history is not None:
+        points += HISTORY_POINTS * _agreement(history / 100, side)
+        available += HISTORY_POINTS
+
+    rank = _num(defense_rank)
+    if rank is not None:
+        helps = rank - 15 if side == "over" else 15 - rank
+        points += DEFENSE_POINTS * max(0.0, min(1.0, helps / 15))
+        available += DEFENSE_POINTS
+
+    return round(max(0.0, min(100.0, 100 * points / available)), 1)
+
+
+def score_v1(delta, last5, last10, line, hit_pct, history_pct, defense_rank) -> float:
+    """The original formula, kept only so the pick log can compare against it.
+
+    Known faults: it ignores whether hit rate agrees with the pick, counts hit
+    rate twice when there's no career data, and measures the gap in raw units.
+    """
+    delta, line = _num(delta) or 0.0, _num(line) or 0.0
+    d5 = abs(_num(last5) - line) if _num(last5) is not None else 0
+    d10 = abs(_num(last10) - line) if _num(last10) is not None else 0
+    points = min(40, (abs(delta) + d5 + d10) * 4)
+    points += min(25, abs((_num(hit_pct) or 50) - 50) * 0.5)
+    points += min(20, abs((_num(history_pct) or 50) - 50) * 0.4)
+    rank = _num(defense_rank)
+    if rank is not None and delta:
+        helps = rank - 15 if delta > 0 else 15 - rank
+        points += min(15, max(0, helps) * 0.5)
+    return round(min(100.0, points), 1)

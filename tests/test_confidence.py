@@ -1,0 +1,40 @@
+"""Confidence score: the three faults of the original formula stay fixed."""
+import confidence as c
+
+
+def test_hit_rate_against_the_pick_lowers_confidence():
+    # Same over projection; the player clears this line 4 of 13 vs 9 of 13.
+    against = c.score(90.8, 79.5, std_dev=47, overs=4, games=13)
+    backing = c.score(90.8, 79.5, std_dev=47, overs=9, games=13)
+    assert against == 0
+    assert backing > 25
+
+
+def test_unders_mirror_overs():
+    over = c.score(24, 20, std_dev=8, overs=9, games=12)
+    under = c.score(16, 20, std_dev=8, overs=3, games=12)
+    assert over == under
+
+
+def test_missing_career_data_is_not_counted_as_hit_rate_again():
+    # v1 fell back to hit% as "history", so the same evidence scored twice.
+    neutral_history = c.score(24, 20, std_dev=8, overs=9, games=12, history_over_pct=50)
+    no_history = c.score(24, 20, std_dev=8, overs=9, games=12)
+    assert no_history > neutral_history  # left out, not treated as a coin flip
+
+
+def test_edge_is_measured_in_the_players_own_swing():
+    points = c.score(25, 20, std_dev=5)        # 5 NBA points, steady scorer
+    yards = c.score(65, 60, std_dev=40)        # 5 receiving yards, volatile
+    assert points == 100 and yards < 15
+
+
+def test_small_samples_count_for_less():
+    assert c.score(24, 20, 8, overs=3, games=3) < c.score(24, 20, 8, overs=13, games=13)
+
+
+def test_missing_inputs_are_safe():
+    nan = float("nan")
+    assert c.project(nan, None, nan) is None
+    assert c.score(None, 10) == 0
+    assert 0 <= c.score(12, 10, std_dev=nan, overs=nan, games=nan, history_over_pct=nan) <= 100

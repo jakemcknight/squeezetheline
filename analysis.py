@@ -4,6 +4,7 @@ import datetime
 
 import pandas as pd
 
+import confidence
 from config import TEAM_CODE_MAP
 from data import load_historical_data
 
@@ -113,6 +114,14 @@ def analyze_stat(
         .reset_index(name="hit%")
     )
 
+    # Raw counts behind hit%, so the confidence score can weigh sample size.
+    hit_counts = (
+        spread_merge.assign(overs=(spread_merge[stat] > spread_merge["spread"]).astype(int))
+        .groupby("name")
+        .agg(overs=("overs", "sum"), games=("overs", "size"))
+        .reset_index()
+    )
+
     # --- Averages: full season, last 5, last 10 ---
     # Group by name only so traded players don't get split into multiple rows.
     # Their current team and position come from their most recent game.
@@ -140,6 +149,7 @@ def analyze_stat(
         .merge(last5, how="left")
         .merge(last10, how="left")
         .merge(hit_pct, how="left")
+        .merge(hit_counts, how="left")
         .merge(stat_min, how="left")
     )
 
@@ -242,34 +252,28 @@ def analyze_stat(
 
     stat_props["last10_hits"] = stat_props.apply(_hit_squares, axis=1)
 
-    # --- Composite confidence score (0-100) per player ---
-    # Combines: avg delta strength, hit-rate edge from 50%, history hit-rate
-    # edge, sample size, and (when present) defensive matchup quality.
-    def _score(row) -> float:
-        d = abs(row.get("delta", 0) or 0)
-        d5 = abs(row.get(f"{stat}_5g", 0) - row.get("spread", 0)) if pd.notna(row.get(f"{stat}_5g")) else 0
-        d10 = abs(row.get(f"{stat}_10g", 0) - row.get("spread", 0)) if pd.notna(row.get(f"{stat}_10g")) else 0
-        # Avg deltas — bigger gap from line is stronger signal
-        delta_pts = min(40, (d + d5 + d10) * 4)  # 40 pt cap
-        # Hit rate edge from 50% (current season)
-        hit = row.get("hit%") or 50
-        hit_pts = min(25, abs(hit - 50) * 0.5)
-        # Historical hit rate edge
-        hist = row.get("history_hit%") or 50
-        hist_pts = min(20, abs(hist - 50) * 0.4)
-        # Defense rank bonus — higher rank = weaker defense, helps overs
-        rank = row.get("rank")
-        def_pts = 0
-        if pd.notna(rank):
-            # Rank 1 = best D (favors under), 30 = worst (favors over)
-            d_signed = (row.get("delta", 0) or 0)
-            if d_signed > 0:  # over leaning, want high rank
-                def_pts = min(15, max(0, (rank - 15)) * 0.5)
-            elif d_signed < 0:  # under leaning, want low rank
-                def_pts = min(15, max(0, (15 - rank)) * 0.5)
-        return round(min(100.0, delta_pts + hit_pts + hist_pts + def_pts), 1)
-
-    stat_props["confidence"] = stat_props.apply(_score, axis=1)
+    # --- Projection + confidence score (0-100) per player; see confidence.py ---
+    has_career = not history.empty
+    stat_props["projection"] = stat_props.apply(
+        lambda r: confidence.project(r[f"{stat}_5g"], r[f"{stat}_10g"], r[stat]), axis=1,
+    )
+    stat_props["confidence"] = stat_props.apply(
+        lambda r: confidence.score(
+            r["projection"], r["spread"], std_dev=r["std_dev"],
+            overs=r["overs"], games=r["games"],
+            # Without career data history_hit% is just a copy of hit%: don't
+            # count the same evidence twice.
+            history_over_pct=r["history_hit%"] if has_career else None,
+            defense_rank=r["rank"],
+        ), axis=1,
+    )
+    # The previous formula, kept for the pick log's old-vs-new comparison.
+    stat_props["confidence_v1"] = stat_props.apply(
+        lambda r: confidence.score_v1(
+            r["delta"], r[f"{stat}_5g"], r[f"{stat}_10g"], r["spread"],
+            r["hit%"], r["history_hit%"], r["rank"],
+        ), axis=1,
+    )
 
     # --- Trend indicator: is the last-5 avg above or below the last-10 avg? ---
     stat_props["trend"] = stat_props.apply(

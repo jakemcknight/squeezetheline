@@ -158,6 +158,15 @@ Variables tab.
 | `SUPABASE_ANON_KEY` | Optional | Public anon key. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional | Service-role key for server-side writes. Keep secret. |
 
+### Pick log (GitHub Actions secrets)
+
+`.github/workflows/pick-log.yml` saves every NFL prop before kickoff and grades
+it the next morning (`pick_log.py`). It needs the repository secrets
+`PROPLINE_API_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, and the table
+in `pick_log_schema.sql`. The log is private because PropLine's terms don't allow
+republishing its data in bulk. GitHub pauses scheduled workflows on public repos
+after 60 days without repo activity.
+
 ### Frontend (`frontend/.env.example`)
 
 | Var | Required | Purpose |

@@ -7,7 +7,7 @@ import streamlit as st
 
 COLUMN_CONFIG = {
     "name": st.column_config.TextColumn("Player"),
-    "confidence": st.column_config.ProgressColumn("Conf", format="%.0f", min_value=0, max_value=100, help="Composite confidence score (0-100): combines delta strength, hit% edge, history hit% edge, and defensive matchup."),
+    "confidence": st.column_config.ProgressColumn("Conf", format="%.0f", min_value=0, max_value=100, help="Ranking score (0-100), not a win probability: how far the projection is from the line for this player, and whether hit rate, history and matchup agree."),
     "trend": st.column_config.TextColumn("Trend", help="↑ last-5 avg > last-10 avg (trending up), ↓ trending down, → flat"),
     "last10": st.column_config.BarChartColumn("Last 10", help="Stat values across the player's last 10 games (most recent on right)"),
     "last10_hits": st.column_config.TextColumn("Hit/Miss", help="Each square = one of the last 10 games vs tonight's line. Green = beat the line, red = missed."),

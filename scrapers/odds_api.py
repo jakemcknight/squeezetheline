@@ -207,7 +207,7 @@ def _main_lines(outcomes: list[dict]) -> list[dict]:
         else:
             imbalance = abs(over - under)
         if player not in best or imbalance < best[player][0]:
-            best[player] = (imbalance, o)
+            best[player] = (imbalance, {**o, "under_price": unders.get((player, point))})
     return [o for _, o in best.values()]
 
 
@@ -347,7 +347,8 @@ def get_event_props(event_id: str, all_books: bool = False,
     player/stat). If `all_books=True`, returns one entry per book per
     player/stat with a `book` field for line shopping.
 
-    Returns a list of dicts: {type, player, spread, book?}.
+    Returns a list of dicts: {type, player, spread, price, book}, plus
+    under_price in single-book mode (None when the provider doesn't pair it).
     """
     if _using_propline():
         markets = [_PROPLINE_MARKET_ALIASES.get(m, m) for m in markets_for(sport_key).split(",")]
@@ -436,6 +437,9 @@ def _parse_props(data: dict, all_books: bool) -> list[dict]:
                 "type": prop_type,
                 "player": player,
                 "spread": spread,
+                "price": outcome.get("price"),
+                "under_price": outcome.get("under_price"),
+                "book": book["key"],
             })
     return props
 

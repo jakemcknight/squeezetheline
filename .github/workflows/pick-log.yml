@@ -1,0 +1,45 @@
+name: Pick log
+
+on:
+  schedule:
+    # Save ahead of each NFL window, late enough to catch most injury news
+    # (11:40am, 2:40pm and 6:10pm ET in winter). Days without games do nothing.
+    - cron: "40 16 * * *"
+    - cron: "40 19 * * *"
+    - cron: "10 23 * * *"
+    # Grade the previous day's games.
+    - cron: "15 13 * * *"
+  workflow_dispatch:
+    inputs:
+      command:
+        description: What to run
+        type: choice
+        options: [save, grade, report]
+        default: save
+
+permissions:
+  contents: read
+
+concurrency: pick-log
+
+jobs:
+  pick-log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      COMMAND: ${{ inputs.command || (github.event.schedule == '15 13 * * *' && 'grade') || 'save' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - run: python pick_log.py "$COMMAND"
+      - name: Report
+        if: env.COMMAND != 'save'
+        run: python pick_log.py report >> "$GITHUB_STEP_SUMMARY"
