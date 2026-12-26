@@ -50,7 +50,10 @@ def parse_defense(html: str) -> pd.DataFrame:
         if len(rows) > 100 and {"POS", "TEAM", *_DEFENSE_STATS} <= set(heads):
             break
     else:
-        raise ValueError("defense-vs-position table not found")
+        soup = BeautifulSoup(html, "lxml")
+        title = soup.title.get_text(strip=True) if soup.title else "no title"
+        raise ValueError(f"defense-vs-position table not found in {len(html)} characters "
+                         f"titled {title[:60]!r}, {len(soup.find_all('table'))} tables")
 
     data = []
     for row in rows[1:]:
