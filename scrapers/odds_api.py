@@ -1,5 +1,9 @@
 """
-Fetch NBA player prop lines from The Odds API.
+Fetch player prop lines from PropLine or The Odds API.
+
+PropLine (free, 1,000 requests/day) is used when PROPLINE_API_KEY is set;
+otherwise The Odds API is used with ODDS_API_KEY. PropLine's responses follow
+The Odds API's shape, so everything past the request layer is shared.
 
 Replaces the Selenium-based Bovada scraper with a fast, stable REST API.
 Free tier: 500 credits/month at https://the-odds-api.com
@@ -7,6 +11,8 @@ Free tier: 500 credits/month at https://the-odds-api.com
 Usage:
     Set your API key in config.py (ODDS_API_KEY), then call get_all_props().
 """
+
+from __future__ import annotations
 
 import datetime
 
@@ -16,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 from config import (
     ODDS_API_BASE, PREFERRED_BOOKMAKER, team_name_to_code, get_odds_api_key,
-    SPORTS, DEFAULT_SPORT,
+    SPORTS, DEFAULT_SPORT, PROPLINE_API_BASE, get_propline_api_key,
 )
 
 # Map The Odds API market keys to the prop type names used in the analysis.
@@ -120,8 +126,106 @@ EASTERN = ZoneInfo("America/New_York")
 
 
 class OddsAPIQuotaError(Exception):
-    """Raised when the Odds API rejects a paid endpoint (typically 401 for credit-exhausted)."""
+    """Raised when the odds provider rejects a request (bad key or quota used up)."""
     pass
+
+
+# --- PropLine ---------------------------------------------------------------
+# Market keys that PropLine names differently from The Odds API.
+_PROPLINE_MARKET_ALIASES = {"batter_runs_scored": "batter_runs"}
+_PROPLINE_MARKETS_BACK = {v: k for k, v in _PROPLINE_MARKET_ALIASES.items()}
+
+# US sportsbooks to request, in fallback order after PREFERRED_BOOKMAKER. DFS
+# apps (PrizePicks, Underdog...) are left out: their lines aren't two-way odds.
+_PROPLINE_BOOKS = ["draftkings", "fanduel", "betmgm", "betrivers", "bovada"]
+
+
+def _using_propline() -> bool:
+    return bool(get_propline_api_key())
+
+
+def _propline_get(path: str, params: dict = None):
+    """GET a PropLine path. Returns parsed JSON, or None on 404.
+
+    PropLine answers 404 for a sport it doesn't carry and for an event that has
+    dropped off the board; both just mean "no props". The key goes in a header
+    so it can't leak into logs through an error message's URL.
+    """
+    resp = requests.get(
+        f"{PROPLINE_API_BASE}{path}", params=params or {},
+        headers={"X-API-Key": get_propline_api_key()}, timeout=ODDS_API_TIMEOUT,
+    )
+    if resp.status_code == 404:
+        print(f"  PropLine has nothing at {path} (404)")
+        return None
+    if resp.status_code == 401:
+        raise OddsAPIQuotaError("PropLine rejected the API key (401). Check PROPLINE_API_KEY.")
+    if resp.status_code == 429:
+        raise OddsAPIQuotaError(
+            "PropLine request limit reached (429). The free plan allows 1,000 "
+            "requests/day, resetting at 00:00 UTC."
+        )
+    resp.raise_for_status()
+    missing = resp.headers.get("X-PropLine-Missing-Markets")
+    if missing:
+        print(f"  PropLine has no lines for: {missing}")
+    return resp.json()
+
+
+def _implied(price) -> float | None:
+    """American odds -> implied probability."""
+    if not price:
+        return None
+    price = float(price)
+    return 100 / (price + 100) if price > 0 else -price / (-price + 100)
+
+
+def _main_lines(outcomes: list[dict]) -> list[dict]:
+    """Keep one Over outcome per player: the main line.
+
+    PropLine can list alternate lines under the same market key, and some books
+    flag every line as "main", so line_type alone can't be trusted. The main
+    line is the one priced closest to even between Over and Under.
+    """
+    unders = {
+        (o.get("description"), o.get("point")): o.get("price")
+        for o in outcomes if o.get("name") == "Under"
+    }
+    best: dict = {}
+    for o in outcomes:
+        player, point = o.get("description"), o.get("point")
+        if o.get("name") != "Over" or not player or point is None:
+            continue
+        if o.get("line_type") in ("alternate", "milestone"):
+            continue
+        over = _implied(o.get("price"))
+        under = _implied(unders.get((player, point)))
+        if over is None:
+            imbalance = 1.0
+        elif under is None:
+            imbalance = abs(over - 0.5238) + 0.5  # one-sided: rank after two-way
+        else:
+            imbalance = abs(over - under)
+        if player not in best or imbalance < best[player][0]:
+            best[player] = (imbalance, o)
+    return [o for _, o in best.values()]
+
+
+def _normalize_propline(data: dict) -> dict:
+    """Reshape a PropLine odds response into The Odds API's market keys/lines."""
+    books = []
+    for book in data.get("bookmakers") or []:
+        markets = []
+        for market in book.get("markets") or []:
+            outcomes = _main_lines(market.get("outcomes") or [])
+            if outcomes:
+                key = market.get("key", "")
+                markets.append({"key": _PROPLINE_MARKETS_BACK.get(key, key), "outcomes": outcomes})
+        if markets:
+            books.append({"key": book.get("key", ""), "markets": markets})
+    rank = {b: i for i, b in enumerate(_PROPLINE_BOOKS)}
+    books.sort(key=lambda b: rank.get(b["key"], len(rank)))
+    return {"bookmakers": books}
 
 
 def get_events(sport_key: str = "basketball_nba") -> list[dict]:
@@ -131,6 +235,9 @@ def get_events(sport_key: str = "basketball_nba") -> list[dict]:
 
     Returns a list of dicts with keys: id, home_team, away_team, commence_time.
     """
+    if _using_propline():
+        return _propline_get(f"/sports/{sport_key}/events") or []
+
     url = f"{ODDS_API_BASE}/sports/{sport_key}/events"
     resp = requests.get(url, params={"apiKey": get_odds_api_key()}, timeout=ODDS_API_TIMEOUT)
     resp.raise_for_status()
@@ -166,6 +273,17 @@ def get_event_alt_props(event_id: str, player: str, stat_market: str,
     Returns a list of {line, price, book} sorted by line.
     Useful for SGP-style alternate-line shopping on the player detail page.
     """
+    if _using_propline():
+        # Alternate lines sit under the base market key on PropLine.
+        try:
+            data = _propline_get(f"/sports/{sport_key}/events/{event_id}/odds", {
+                "markets": stat_market.replace("_alternate", ""),
+                "bookmakers": ",".join(_PROPLINE_BOOKS),
+            }) or {}
+        except Exception:
+            return []
+        return _alt_rows(data, player)
+
     url = f"{ODDS_API_BASE}/sports/{sport_key}/events/{event_id}/odds"
     try:
         resp = requests.get(url, params={
@@ -179,7 +297,11 @@ def get_event_alt_props(event_id: str, player: str, stat_market: str,
         data = resp.json()
     except Exception:
         return []
+    return _alt_rows(data, player)
 
+
+def _alt_rows(data: dict, player: str) -> list[dict]:
+    """Flatten an odds response into {line, price, book} rows for one player."""
     rows = []
     for book in data.get("bookmakers", []):
         book_key = book.get("key", "")
@@ -188,11 +310,11 @@ def get_event_alt_props(event_id: str, player: str, stat_market: str,
                 # Alt markets list each line as a separate "Over" outcome
                 if outcome.get("name") != "Over":
                     continue
-                if outcome.get("description") != player:
+                if outcome.get("description") != player or outcome.get("point") is None:
                     continue
                 rows.append({
                     "line": float(outcome["point"]),
-                    "price": int(outcome.get("price", -110)),
+                    "price": int(outcome.get("price") or -110),
                     "book": book_key,
                 })
     rows.sort(key=lambda r: r["line"])
@@ -227,6 +349,14 @@ def get_event_props(event_id: str, all_books: bool = False,
 
     Returns a list of dicts: {type, player, spread, book?}.
     """
+    if _using_propline():
+        markets = [_PROPLINE_MARKET_ALIASES.get(m, m) for m in markets_for(sport_key).split(",")]
+        data = _propline_get(f"/sports/{sport_key}/events/{event_id}/odds", {
+            "markets": ",".join(markets),
+            "bookmakers": ",".join(_PROPLINE_BOOKS),
+        })
+        return _parse_props(_normalize_propline(data or {}), all_books)
+
     url = f"{ODDS_API_BASE}/sports/{sport_key}/events/{event_id}/odds"
     resp = requests.get(url, params={
         "apiKey": get_odds_api_key(),
@@ -251,8 +381,11 @@ def get_event_props(event_id: str, all_books: bool = False,
             f"or upgrade your plan."
         )
     resp.raise_for_status()
-    data = resp.json()
+    return _parse_props(resp.json(), all_books)
 
+
+def _parse_props(data: dict, all_books: bool) -> list[dict]:
+    """Turn an event-odds response into the prop rows described above."""
     bookmakers = data.get("bookmakers", [])
     if not bookmakers:
         return []

@@ -329,6 +329,25 @@ def get_odds_api_key() -> str:
 
 
 ODDS_API_BASE = "https://api.the-odds-api.com/v4"
+
+
+# --- PropLine (free player props) ---
+# Free key (1,000 requests/day) at https://prop-line.com. When PROPLINE_API_KEY
+# is set, scrapers/odds_api.py uses PropLine instead of The Odds API; remove it
+# to switch back.
+def get_propline_api_key() -> str:
+    """Read the PropLine key lazily (env var, then Streamlit secrets)."""
+    key = os.environ.get("PROPLINE_API_KEY")
+    if key:
+        return key
+    try:
+        import streamlit as st
+        return st.secrets["PROPLINE_API_KEY"]
+    except Exception:
+        return ""
+
+
+PROPLINE_API_BASE = "https://api.prop-line.com/v1"
 PREFERRED_BOOKMAKER = "draftkings"  # fallback to first available if not found
 
 # HashtagBasketball defense abbreviations → the 3-letter codes we use elsewhere

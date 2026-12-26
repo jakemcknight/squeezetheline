@@ -19,6 +19,8 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.11"
+      - key: PROPLINE_API_KEY
+        sync: false
       - key: ODDS_API_KEY
         sync: false
       - key: SUPABASE_URL

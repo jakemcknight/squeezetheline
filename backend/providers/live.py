@@ -7,7 +7,7 @@ lives at the repo root (``config.py``, ``analysis.py``, ``data.py`` and the
 pandas frames into the Pydantic models the frontend consumes.
 
 Selection happens in :mod:`providers` — :class:`LiveProvider` is only chosen
-when ``ODDS_API_KEY`` is set and the root modules import cleanly; otherwise the
+when an odds key (``PROPLINE_API_KEY`` or ``ODDS_API_KEY``) is set and the root modules import cleanly; otherwise the
 backend falls back to :class:`providers.mock.MockProvider`.
 
 The root modules expect to be importable as top-level packages (``config``,
@@ -98,7 +98,9 @@ _CODE_TO_NAME_BY_SPORT: Dict[str, Dict[str, str]] = {
     for key, mapping in TEAM_NAME_TO_CODE_BY_SPORT.items()
 }
 
-_CACHE_TTL_SECONDS = 300
+# 15 min: each refresh costs about one odds request per game plus three, and the
+# free PropLine plan allows 1,000 requests a day.
+_CACHE_TTL_SECONDS = 900
 
 # Hard ceiling on how long a request waits for the scraping pipeline. The
 # pipeline hits several slow third-party sources (NBA.com via nba_api, ESPN

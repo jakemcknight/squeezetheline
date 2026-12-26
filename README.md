@@ -152,7 +152,8 @@ Variables tab.
 
 | Var | Required | Purpose |
 | --- | --- | --- |
-| `ODDS_API_KEY` | **Yes** (for live data) | The Odds API key. Without it the backend serves mock data. |
+| `PROPLINE_API_KEY` | **One of these two** (for live data) | [PropLine](https://prop-line.com) key, free for 1,000 requests/day. Used whenever it is set. |
+| `ODDS_API_KEY` | **One of these two** (for live data) | The Odds API key, used when `PROPLINE_API_KEY` is not set. With neither key the backend serves mock data. Also used by the standalone `nrfi` and `cfb` boards. |
 | `SUPABASE_URL` | Optional | Supabase project URL — used by legacy auth/picks/digest modules, not the projection endpoints. |
 | `SUPABASE_ANON_KEY` | Optional | Public anon key. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional | Service-role key for server-side writes. Keep secret. |
