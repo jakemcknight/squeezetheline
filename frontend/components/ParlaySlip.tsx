@@ -5,7 +5,7 @@ import { useParlay } from "@/context/ParlayContext";
 import { signed } from "@/lib/format";
 
 export function ParlaySlip() {
-  const { legs, remove, clear, count, combinedEdge, avgConfidence } = useParlay();
+  const { legs, remove, clear, count, avgConfidence } = useParlay();
   const [open, setOpen] = useState(false);
 
   if (count === 0) return null;
@@ -32,12 +32,6 @@ export function ParlaySlip() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="text-right">
-              <div className="text-base font-bold tabular-nums text-emerald-400">
-                {signed(combinedEdge)}%
-              </div>
-              <div className="text-[11px] text-muted">combined edge</div>
-            </div>
             <svg
               width="18"
               height="18"
@@ -100,7 +94,7 @@ export function ParlaySlip() {
             </ul>
             <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
               <div className="text-xs text-muted">
-                Hit potential builds with each leg
+                Every leg has to win, so each one you add makes it less likely.
               </div>
               <button
                 type="button"

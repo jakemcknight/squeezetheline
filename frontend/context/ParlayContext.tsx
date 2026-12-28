@@ -32,7 +32,6 @@ interface ParlayContextValue {
   clear: () => void;
   has: (id: string) => boolean;
   count: number;
-  combinedEdge: number;
   avgConfidence: number;
 }
 
@@ -99,12 +98,10 @@ export function ParlayProvider({ children }: { children: React.ReactNode }) {
   const clear = useCallback(() => setLegs([]), []);
   const has = useCallback((id: string) => legs.some((l) => l.id === id), [legs]);
 
-  const { combinedEdge, avgConfidence } = useMemo(() => {
-    if (legs.length === 0) return { combinedEdge: 0, avgConfidence: 0 };
-    const product = legs.reduce((acc, l) => acc * (1 + Math.abs(l.edge) / 100), 1);
-    const conf = legs.reduce((acc, l) => acc + l.confidence, 0) / legs.length;
-    return { combinedEdge: (product - 1) * 100, avgConfidence: conf };
-  }, [legs]);
+  const avgConfidence = useMemo(
+    () => legs.reduce((acc, l) => acc + l.confidence, 0) / Math.max(legs.length, 1),
+    [legs],
+  );
 
   const value: ParlayContextValue = {
     legs,
@@ -114,7 +111,6 @@ export function ParlayProvider({ children }: { children: React.ReactNode }) {
     clear,
     has,
     count: legs.length,
-    combinedEdge,
     avgConfidence,
   };
 
