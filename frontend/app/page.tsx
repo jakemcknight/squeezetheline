@@ -128,8 +128,8 @@ export default function Dashboard() {
             role="note"
             className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-200"
           >
-            <span className="font-semibold">Scores are experimental.</span> So
-            far, picks with higher scores haven&apos;t won more often than picks
+            <span className="font-semibold">Scores are experimental.</span>{" "}
+            So far, picks with higher scores haven&apos;t won more often than picks
             with lower ones. Use them to browse, not to decide a bet.
           </p>
 
