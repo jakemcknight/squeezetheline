@@ -5,6 +5,7 @@ import datetime
 import pandas as pd
 
 import confidence
+import teammates
 from config import TEAM_CODE_MAP
 from data import load_career_games
 
@@ -283,7 +284,9 @@ def analyze_stat(
     stat_props["teammate_lift"] = [
         (teammate_lifts or {}).get(team, {}).get(stat, 1.0) for team in stat_props["team-code"]
     ]
-    stat_props["projection"] = stat_props["projection"] * stat_props["teammate_lift"]
+    stat_props["projection"] = stat_props["projection"] * [
+        teammates.adjust(sport_key, stat, lift) for lift in stat_props["teammate_lift"]
+    ]
     stat_props["confidence"] = stat_props.apply(
         lambda r: confidence.score(
             r["projection"], r["spread"], std_dev=r["std_dev"],

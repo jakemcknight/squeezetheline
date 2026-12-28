@@ -22,6 +22,10 @@ LIFT = {
     "threes": (12.5, 0.47), "pra": (181, 0.49),
 }
 MAX_LIFT = 1.25
+# The same fit puts everyone's starting point about 4% under their recent average.
+# The two belong together: replayed on the Dec 26-27, 2026 pick log, the lift
+# alone made the projections worse, and with this it made them slightly better.
+BASELINE = 0.96
 MIN_MINUTES = 18  # smaller roles don't leave enough behind to matter
 MIN_GAMES = 8
 OUT_STATUSES = ("OUT", "DBT", "SUS")
@@ -40,6 +44,11 @@ def _freshness(played: set, team_dates: list) -> float:
     def share(dates):
         return sum(d in played for d in dates) / len(dates)
     return 0.5 * share(team_dates[-5:]) + 0.3 * share(team_dates[-10:]) + 0.2 * share(team_dates)
+
+
+def adjust(sport: str, stat: str, lift: float) -> float:
+    """What to multiply a recent-form projection by."""
+    return BASELINE * lift if sport == SPORT and stat in LIFT else 1.0
 
 
 def lifts(stats: pd.DataFrame, out: list[str]) -> dict[str, dict[str, float]]:

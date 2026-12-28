@@ -25,7 +25,7 @@ create table if not exists public.pick_log (
     std_dev        double precision,
     usage_recent   double precision,           -- carries/targets/attempts, last 3 games
     usage_season   double precision,
-    teammate_lift  double precision,           -- projection multiplier for regulars newly out
+    teammate_lift  double precision,           -- projection boost for regulars newly out
     injury_status  text,
     on_board       boolean not null default false,
     review_rank    integer,

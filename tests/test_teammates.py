@@ -44,7 +44,7 @@ def test_bench_players_and_unknown_names_change_nothing():
 
 def test_a_newcomers_old_games_are_not_team_games():
     df = _team()
-    extra = pd.DataFrame(_log("Newcomer", 10, 25, DAYS + pd.Timedelta(days=1)))
+    extra = pd.DataFrame(_log("Newcomer", 10, 25, DAYS + pd.Timedelta("1D")))
     both = teammates.lifts(pd.concat([df, extra]), ["Star"])
     assert both == teammates.lifts(df, ["Star"])
 
@@ -65,13 +65,18 @@ def test_lift_reaches_the_projection_and_can_change_the_side():
     def run(lifts):
         return analyze_stat("points", "player_points", _team(), props, {"AAA": "BBB"},
                             pd.DataFrame(), teammate_lifts=lifts).iloc[0]
-    assert run(None)["projection"] == pytest.approx(15)
+    assert run(None)["projection"] == pytest.approx(15 * teammates.BASELINE)
     lifted = run(teammates.lifts(_team(), ["Star"]))
-    assert lifted["projection"] == pytest.approx(15 * lifted["teammate_lift"])
+    assert lifted["projection"] == pytest.approx(15 * teammates.BASELINE * lifted["teammate_lift"])
     assert lifted["projection"] > 15.5
     pick = LiveProvider()._row_to_pick("basketball_nba", "points", "Points", lifted, {})
     assert pick.projection == round(lifted["projection"], 2)
     assert pick.recommendation.side == "over"
+
+
+def test_only_the_measured_nba_stats_are_adjusted():
+    assert teammates.adjust("americanfootball_nfl", "receptions", 1.0) == 1
+    assert teammates.adjust(teammates.SPORT, "blocks", 1.0) == 1
 
 
 def test_no_score_earns_a_strong_label():
