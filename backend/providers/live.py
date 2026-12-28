@@ -49,6 +49,7 @@ from config import (  # noqa: E402
 from data import match_prop_names, prepare_props, prepare_stats  # noqa: E402
 from analysis import analyze_stat, build_player_summaries  # noqa: E402
 import confidence as confidence_model  # noqa: E402
+import teammates  # noqa: E402
 import soccer_model  # noqa: E402  (soccer Poisson projection model)
 from scrapers.odds_api import (  # noqa: E402
     get_all_props,
@@ -290,7 +291,11 @@ class LiveProvider(DataProvider):
             if not raw_props.empty and "player" in raw_props.columns else []
         )
 
-        stats = get_season_stats(sport_key, team_codes=slate_teams, player_names=prop_players)
+        injuries = get_injury_report(sport_key)
+        # Players who are out have no props, but their stats say what's missing.
+        out = teammates.out_players(injuries) if sport_key == teammates.SPORT and prop_players else []
+
+        stats = get_season_stats(sport_key, team_codes=slate_teams, player_names=prop_players + out)
         positions = get_positions(sport_key, team_codes=slate_teams)
         df = prepare_stats(stats, positions)
         has_stats = not df.empty
@@ -306,7 +311,7 @@ class LiveProvider(DataProvider):
             meta = positions[["name", "player_id"]].drop_duplicates(subset="name")
             player_id_map = dict(zip(meta["name"], meta["player_id"]))
 
-        injuries = get_injury_report(sport_key)
+        lifts = teammates.lifts(df, out) if has_stats else {}
 
         results: Dict[str, pd.DataFrame] = {}
         summaries: Dict[str, dict] = {}
@@ -315,7 +320,7 @@ class LiveProvider(DataProvider):
             for stat, prop_type, _label in stat_configs_for(sport_key):
                 results[stat] = analyze_stat(
                     stat, prop_type, df, props, todays_games, defense,
-                    game_date=game_date, sport_key=sport_key,
+                    game_date=game_date, sport_key=sport_key, teammate_lifts=lifts,
                 )
 
             all_players = sorted(set(props["name"].dropna().unique()))
@@ -404,9 +409,8 @@ class LiveProvider(DataProvider):
 
         l5 = row.get(f"{stat_key}_5g")
         l10 = row.get(f"{stat_key}_10g")
-        season = row.get(stat_key)
-        projected = confidence_model.project(l5, l10, season)
-        projection = round(line if projected is None else projected, 2)
+        projected = row.get("projection")
+        projection = round(float(projected) if _isnum(projected) else line, 2)
         edge = round(projection - line, 2)
         side = confidence_model.side_for(projection, line)
 
@@ -454,7 +458,7 @@ class LiveProvider(DataProvider):
             hit_rate_season=hr_season,
             trend=trend,
             trend_pct=trend_pct,
-            recommendation=self._recommend(side, confidence, edge),
+            recommendation=self._recommend(side),
         )
 
     def _soccer_row_to_pick(self, sport_key: str, stat_key: str, label: str,
@@ -532,20 +536,14 @@ class LiveProvider(DataProvider):
             hit_rate_season=hr_season,
             trend=trend,
             trend_pct=trend_pct,
-            recommendation=self._recommend(side, confidence, edge),
+            recommendation=self._recommend(side),
         )
 
     @staticmethod
-    def _recommend(side: str, confidence: int, edge: float) -> Recommendation:
-        if abs(edge) < 1e-9 or confidence < 55:
-            return Recommendation(
-                bucket="neutral",
-                label="Lean " + ("Over" if side == "over" else "Under"),
-                side=side if confidence >= 50 else "none",
-            )
-        strength = "strong" if confidence >= 72 else "trending"
-        label = ("Strong " if strength == "strong" else "Trending ") + ("Over" if side == "over" else "Under")
-        return Recommendation(bucket=f"{strength}_{side}", label=label, side=side)
+    def _recommend(side: str) -> Recommendation:
+        """Just the side. "Strong" and "Trending" are gone until the pick log
+        shows that higher scores really win more often (see confidence.py)."""
+        return Recommendation(bucket=f"lean_{side}", label=f"Lean {side.capitalize()}", side=side)
 
     # ------------------------------------------------------------------ player
     def get_player(self, name: str, sport: str) -> Optional[PlayerDetail]:

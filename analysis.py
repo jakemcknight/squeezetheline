@@ -90,6 +90,7 @@ def analyze_stat(
     defense: pd.DataFrame,
     game_date: datetime.date | None = None,
     sport_key: str = "basketball_nba",
+    teammate_lifts: dict | None = None,
 ) -> pd.DataFrame:
     """
     Core analysis for a single stat type (e.g. points, hits, passing yards).
@@ -278,6 +279,11 @@ def analyze_stat(
     stat_props["projection"] = stat_props.apply(
         lambda r: confidence.project(r[f"{stat}_5g"], r[f"{stat}_10g"], r[stat]), axis=1,
     )
+    # Regulars newly out leave more for everyone else (teammates.py).
+    stat_props["teammate_lift"] = [
+        (teammate_lifts or {}).get(team, {}).get(stat, 1.0) for team in stat_props["team-code"]
+    ]
+    stat_props["projection"] = stat_props["projection"] * stat_props["teammate_lift"]
     stat_props["confidence"] = stat_props.apply(
         lambda r: confidence.score(
             r["projection"], r["spread"], std_dev=r["std_dev"],

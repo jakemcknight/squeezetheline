@@ -24,7 +24,7 @@ class Sport(BaseModel):
 
 class Recommendation(BaseModel):
     """A categorised verdict the frontend uses to bucket picks."""
-    bucket: str         # strong_over | trending_over | strong_under | trending_under | neutral
+    bucket: str         # lean_over | lean_under
     label: str          # human readable, e.g. "Strong Over"
     side: str           # over | under | none
 

@@ -137,7 +137,7 @@ class MockProvider(DataProvider):
             conf += 6
         confidence = int(max(35, min(97, round(conf))))
 
-        rec = self._recommend(side, confidence, edge)
+        rec = self._recommend(side)
         team_name = player["team"]
         opp_name, opp_abbr = self._opponent(sport, player["name"], day)
 
@@ -161,13 +161,8 @@ class MockProvider(DataProvider):
             recommendation=rec,
         )
 
-    def _recommend(self, side: str, confidence: int, edge: float) -> Recommendation:
-        if abs(edge) < 1e-9 or confidence < 55:
-            return Recommendation(bucket="neutral", label="Lean " + ("Over" if side == "over" else "Under"),
-                                  side=side if confidence >= 50 else "none")
-        strength = "strong" if confidence >= 72 else "trending"
-        label = ("Strong " if strength == "strong" else "Trending ") + ("Over" if side == "over" else "Under")
-        return Recommendation(bucket=f"{strength}_{side}", label=label, side=side)
+    def _recommend(self, side: str) -> Recommendation:
+        return Recommendation(bucket=f"lean_{side}", label=f"Lean {side.capitalize()}", side=side)
 
     def get_slate(self, sport: str, date: Optional[str] = None) -> Slate:
         day = self._today(date)

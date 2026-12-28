@@ -25,6 +25,7 @@ create table if not exists public.pick_log (
     std_dev        double precision,
     usage_recent   double precision,           -- carries/targets/attempts, last 3 games
     usage_season   double precision,
+    teammate_lift  double precision,           -- projection multiplier for regulars newly out
     injury_status  text,
     on_board       boolean not null default false,
     review_rank    integer,
@@ -36,6 +37,7 @@ create table if not exists public.pick_log (
     miss_reason    text,
     graded_at      timestamptz
 );
+alter table public.pick_log add column if not exists teammate_lift double precision;
 create index if not exists pick_log_sport_date on public.pick_log (sport, date);
 create index if not exists pick_log_result on public.pick_log (result);
 

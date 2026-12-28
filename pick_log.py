@@ -1,6 +1,7 @@
 """Pick log: save every pick before kickoff, grade it afterwards, explain misses.
 
     python pick_log.py save     # log every prop for today's games not yet started
+    python pick_log.py check    # same as save, but only prints totals
     python pick_log.py grade    # settle finished games and tag each miss
     python pick_log.py report   # how each confidence band has actually done
 
@@ -124,6 +125,7 @@ def pick_id(source, date, player, stat) -> str:
 def build_rows(sport: str, now: dt.datetime) -> list[dict]:
     """One row per projectable prop in today's games that haven't kicked off."""
     import pandas as pd
+    import teammates
     from analysis import analyze_stat
     from config import TEAM_CODE_MAP, stat_configs_for, team_name_to_code
     from data import match_prop_names, prepare_props, prepare_stats
@@ -149,8 +151,11 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
     props = prepare_props(raw)
     prices = {(r["type"], name_tokens(r["player"]), float(r["spread"])): r for r in raw.to_dict("records")}
     teams, players = list(games), sorted(raw["player"].dropna().unique())
+    injuries = get_injury_report(sport)
+    # Players who are out have no props, but their stats say what's missing.
+    out = teammates.out_players(injuries) if sport == teammates.SPORT else []
     stats = prepare_stats(
-        get_season_stats(sport, team_codes=teams, player_names=players),
+        get_season_stats(sport, team_codes=teams, player_names=players + out),
         get_positions(sport, team_codes=teams),
     )
     if stats.empty:
@@ -161,7 +166,7 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
         ours = {TEAM_CODE_MAP.get(t, t) for t in defense["team"]}
         missing = sorted(set(teams) - ours)
         print(f"  defense ranks loaded; teams without one: {missing or 'none'}")
-    injuries = get_injury_report(sport)
+    lifts = teammates.lifts(stats, out)
     if not injuries.empty:  # ESPN also lists healthy players, as "Active"
         injuries = injuries[injuries["status"] != "Active"]
     injured = {} if injuries.empty else injuries.drop_duplicates("name").set_index("name").to_dict("index")
@@ -169,7 +174,7 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
     rows = []
     for stat, prop_type, label in stat_configs_for(sport):
         result = analyze_stat(stat, prop_type, stats, props, games, defense,
-                              game_date=today, sport_key=sport)
+                              game_date=today, sport_key=sport, teammate_lifts=lifts)
         for r in result.to_dict("records"):
             event = event_by_team.get(r["team-code"])
             if event is None or _clean(r["projection"]) is None:
@@ -193,6 +198,7 @@ def build_rows(sport: str, now: dt.datetime) -> list[dict]:
                 "std_dev": _round(r["std_dev"]),
                 "usage_recent": _round(r["usage_recent"]),
                 "usage_season": _round(r["usage_season"]),
+                "teammate_lift": _round(r["teammate_lift"], 3),
                 "injury_status": injury.get("status") or None,
                 "on_board": False, "review_rank": None, "note": None,
                 "saved_at": now.isoformat(timespec="seconds"),
@@ -357,7 +363,7 @@ def report(store, sport: str) -> str:
 
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["save", "grade", "report"])
+    parser.add_argument("command", choices=["save", "check", "grade", "report"])
     parser.add_argument("--sport", choices=SPORTS, help="default: every sport")
     args = parser.parse_args(argv)
     store, now = get_store(), dt.datetime.now(dt.timezone.utc)
@@ -366,6 +372,13 @@ def main(argv=None) -> None:
         try:
             if args.command == "save":
                 print(f"{sport}: saved {save(store, sport, now)} picks.")
+            elif args.command == "check":  # totals only: the workflow log is public
+                rows = build_rows(sport, now)
+                lifted = {r["team"]: r["teammate_lift"] for r in rows if r["teammate_lift"] > 1}
+                print(f"{sport}: {len(rows)} picks ready, nothing saved. "
+                      f"Overs {sum(r['side'] == 'over' for r in rows)}, "
+                      f"teams with regulars newly out {len(lifted)}, "
+                      f"biggest lift {max([r['teammate_lift'] for r in rows], default=1):.2f}.")
             elif args.command == "grade":
                 counts = grade(store, sport, now)
                 print(f"{sport}: graded", ", ".join(f"{k} {v}" for k, v in counts.items()))

@@ -19,14 +19,9 @@ export interface Sport {
 }
 
 export interface Recommendation {
-  bucket:
-    | "strong_over"
-    | "trending_over"
-    | "strong_under"
-    | "trending_under"
-    | "neutral";
+  bucket: "lean_over" | "lean_under";
   label: string;
-  side: "over" | "under" | "none";
+  side: "over" | "under";
 }
 
 export interface Pick {

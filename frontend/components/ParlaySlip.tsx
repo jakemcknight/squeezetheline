@@ -26,7 +26,7 @@ export function ParlaySlip() {
             <div>
               <div className="text-sm font-semibold text-foreground">Parlay slip</div>
               <div className="text-xs text-muted">
-                {count} {count === 1 ? "leg" : "legs"} · avg conf{" "}
+                {count} {count === 1 ? "leg" : "legs"} · avg score{" "}
                 {Math.round(avgConfidence)}
               </div>
             </div>

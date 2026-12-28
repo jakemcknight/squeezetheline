@@ -5,6 +5,11 @@ tables (analysis.py) and the pick log (pick_log.py) can't drift apart.
 
 Confidence is a 0-100 ranking score, NOT a win probability. pick_log.py records
 how each score band really performs, which is what it should be tuned against.
+
+Status after the first 1,373 graded picks (Dec 26-27, 2026): high scores have NOT
+won more often than low ones, and on held-out games the sportsbook's own odds
+predicted better alone than with the gap, hit rate and workload added. The site
+therefore shows this as experimental. Two days is too little to reweight on.
 """
 from __future__ import annotations
 
@@ -16,7 +21,9 @@ from typing import Optional
 EDGE_POINTS = 40
 HIT_POINTS = 25
 HISTORY_POINTS = 20
-DEFENSE_POINTS = 15
+# Small on purpose: over ten NBA seasons, players facing the softest fifth of
+# defenses beat their projection by only about 4% more than against the toughest.
+DEFENSE_POINTS = 5
 
 # Hit rates are pulled toward the market's estimate (50% without prices) as if we
 # had also seen this many games at that rate, so 3-for-3 doesn't outrank 9-for-13.

@@ -8,7 +8,7 @@ import { SportTabs } from "@/components/SportTabs";
 import { PickCard } from "@/components/PickCard";
 import { SkeletonCard } from "@/components/SkeletonCard";
 import { SkeletonTable } from "@/components/SkeletonTable";
-import { pct, signed, confidenceTier } from "@/lib/format";
+import { pct, signed } from "@/lib/format";
 
 // Today's slate date (YYYY-MM-DD) in US Eastern, the timezone game dates are
 // keyed on. Computed on the client after mount so the statically prerendered
@@ -70,7 +70,7 @@ export default function Dashboard() {
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold tracking-tight">Today&apos;s Board</h1>
           <p className="text-sm text-muted">
-            Confidence-scored prop projections. Click any pick for the full
+            Prop projections next to today&apos;s lines. Click any pick for the full
             player breakdown.
           </p>
         </div>
@@ -124,33 +124,26 @@ export default function Dashboard() {
         <>
           <SummaryBar picks={picks} groups={groups} />
 
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
+          <p
+            role="note"
+            className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-200"
+          >
+            <span className="font-semibold">Scores are experimental.</span> So
+            far, picks with higher scores haven&apos;t won more often than picks
+            with lower ones. Use them to browse, not to decide a bet.
+          </p>
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <Section
-              title="Strong Overs"
-              hint="High-confidence overs"
+              title="Overs"
               dot="bg-emerald-400"
-              picks={groups.strongOver}
+              picks={groups.overs}
               sport={sport}
             />
             <Section
-              title="Trending Overs"
-              hint="Momentum building"
-              dot="bg-amber-400"
-              picks={groups.trendingOver}
-              sport={sport}
-            />
-            <Section
-              title="Strong Unders"
-              hint="High-confidence unders"
+              title="Unders"
               dot="bg-rose-400"
-              picks={groups.strongUnder}
-              sport={sport}
-            />
-            <Section
-              title="Trending Unders"
-              hint="Momentum fading"
-              dot="bg-orange-400"
-              picks={groups.trendingUnder}
+              picks={groups.unders}
               sport={sport}
             />
           </div>
@@ -163,47 +156,28 @@ export default function Dashboard() {
 }
 
 interface Groups {
-  strongOver: Pick[];
-  trendingOver: Pick[];
-  strongUnder: Pick[];
-  trendingUnder: Pick[];
+  overs: Pick[];
+  unders: Pick[];
 }
 
+const CARDS_PER_SIDE = 6;
+
 function bucketize(picks: Pick[]): Groups {
+  const ranked = [...picks].sort((a, b) => b.confidence - a.confidence);
   return {
-    strongOver: picks.filter((p) => p.recommendation.bucket === "strong_over"),
-    trendingOver: picks.filter(
-      (p) => p.recommendation.bucket === "trending_over"
-    ),
-    strongUnder: picks.filter(
-      (p) => p.recommendation.bucket === "strong_under"
-    ),
-    trendingUnder: picks.filter(
-      (p) => p.recommendation.bucket === "trending_under"
-    ),
+    overs: ranked.filter((p) => p.recommendation.side === "over"),
+    unders: ranked.filter((p) => p.recommendation.side === "under"),
   };
 }
 
 function SummaryBar({ picks, groups }: { picks: Pick[]; groups: Groups }) {
-  const avgConf = Math.round(
-    picks.reduce((s, p) => s + p.confidence, 0) / Math.max(picks.length, 1)
-  );
   const items = [
     { label: "Total Picks", value: picks.length, className: "text-foreground" },
-    {
-      label: "Strong Overs",
-      value: groups.strongOver.length,
-      className: "text-emerald-400",
-    },
-    {
-      label: "Strong Unders",
-      value: groups.strongUnder.length,
-      className: "text-rose-400",
-    },
-    { label: "Avg Confidence", value: avgConf, className: "text-sky-400" },
+    { label: "Overs", value: groups.overs.length, className: "text-emerald-400" },
+    { label: "Unders", value: groups.unders.length, className: "text-rose-400" },
   ];
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className="grid grid-cols-3 gap-3">
       {items.map((it) => (
         <div
           key={it.label}
@@ -223,13 +197,11 @@ function SummaryBar({ picks, groups }: { picks: Pick[]; groups: Groups }) {
 
 function Section({
   title,
-  hint,
   dot,
   picks,
   sport,
 }: {
   title: string;
-  hint: string;
   dot: string;
   picks: Pick[];
   sport: string;
@@ -243,17 +215,19 @@ function Section({
             {title}
           </h2>
           <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">
-            {picks.length}
+            {picks.length > CARDS_PER_SIDE
+              ? `${CARDS_PER_SIDE} of ${picks.length}`
+              : picks.length}
           </span>
         </div>
       </div>
       {picks.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-surface/50 px-4 py-8 text-center text-sm text-muted">
-          No {title.toLowerCase()} — {hint.toLowerCase()}.
+          No {title.toLowerCase()} on this slate.
         </div>
       ) : (
         <div className="space-y-3">
-          {picks.map((p) => (
+          {picks.slice(0, CARDS_PER_SIDE).map((p) => (
             <PickCard key={p.id} pick={p} sport={sport} />
           ))}
         </div>
@@ -277,13 +251,12 @@ function AllPicksTable({ picks, sport }: { picks: Pick[]; sport: string }) {
               <th className="px-4 py-3 text-right font-medium">Proj</th>
               <th className="px-4 py-3 text-right font-medium">Edge</th>
               <th className="px-4 py-3 text-right font-medium">L10</th>
-              <th className="px-4 py-3 text-right font-medium">Conf</th>
+              <th className="px-4 py-3 text-right font-medium">Score</th>
               <th className="px-4 py-3 text-right font-medium">Pick</th>
             </tr>
           </thead>
           <tbody>
             {picks.map((p) => {
-              const tier = confidenceTier(p.confidence);
               const dirHr =
                 p.recommendation.side === "under"
                   ? 1 - p.hit_rate_l10
@@ -325,7 +298,7 @@ function AllPicksTable({ picks, sport }: { picks: Pick[]; sport: string }) {
                     {pct(dirHr)}
                   </td>
                   <td
-                    className={`px-4 py-3 text-right font-semibold tabular-nums ${tier.className}`}
+                    className="px-4 py-3 text-right font-semibold tabular-nums text-slate-300"
                   >
                     {p.confidence}
                   </td>
@@ -368,13 +341,13 @@ function TabsSkeleton() {
 function BoardSkeleton() {
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
+      <div className="grid grid-cols-3 gap-3">
+        {Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="skeleton h-[72px] rounded-xl" />
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        {Array.from({ length: 3 }).map((_, col) => (
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        {Array.from({ length: 2 }).map((_, col) => (
           <div key={col} className="space-y-3">
             <div className="skeleton h-5 w-32" />
             {Array.from({ length: 2 }).map((_, i) => (

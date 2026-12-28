@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { Pick } from "@/lib/api";
-import { confidenceTier, pct, signed, trendGlyph } from "@/lib/format";
+import { pct, signed, trendGlyph } from "@/lib/format";
 import { SavePickButton } from "@/components/SavePickButton";
 import { TeamLogo } from "@/components/TeamLogo";
 import { useParlay } from "@/context/ParlayContext";
@@ -46,7 +46,6 @@ function hitColor(rate: number): string {
 
 export function PickCard({ pick, sport }: { pick: Pick; sport: string }) {
   const a = accentFor(pick.recommendation.bucket);
-  const tier = confidenceTier(pick.confidence);
   const dirHr =
     pick.recommendation.side === "under"
       ? 1 - pick.hit_rate_l10
@@ -125,9 +124,9 @@ export function PickCard({ pick, sport }: { pick: Pick; sport: string }) {
       {/* confidence meter */}
       <div className="mt-3">
         <div className="mb-1 flex items-center justify-between text-[11px]">
-          <span className="text-muted">Confidence</span>
-          <span className={`font-semibold ${tier.className}`}>
-            {pick.confidence} · {tier.label}
+          <span className="text-muted">Score (experimental)</span>
+          <span className="font-semibold tabular-nums text-slate-300">
+            {pick.confidence}
           </span>
         </div>
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2 ring-1 ring-border">

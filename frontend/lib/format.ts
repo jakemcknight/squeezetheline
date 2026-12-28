@@ -9,17 +9,6 @@ export function signed(value: number): string {
   return v > 0 ? `+${v}` : `${v}`;
 }
 
-export function confidenceTier(confidence: number): {
-  label: string;
-  className: string;
-} {
-  if (confidence >= 72)
-    return { label: "High", className: "text-emerald-400" };
-  if (confidence >= 60)
-    return { label: "Medium", className: "text-amber-400" };
-  return { label: "Low", className: "text-slate-400" };
-}
-
 // Color helpers keyed off the recommendation bucket.
 export function bucketAccent(bucket: string): string {
   if (bucket.endsWith("over")) return "emerald";
